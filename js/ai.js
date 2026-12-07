@@ -216,6 +216,9 @@ PRINCIPLES
 - The world moves on its own. Include 3-6 significant developments not caused by the player (elections, conflicts escalating or cooling, economic shocks, leadership changes, disasters, summits), consistent with ongoing tensions.
 - Unions and territory. Voluntary mergers, confederations or annexations happen only when realistically justified (e.g. after referendums, negotiated treaties, or decisive military outcomes). Report them via territorialChanges / blocUpdates so the map updates.
 - Union ladder. Deep integration moves through three stages: "bloc" (integration 0-34: trade/defense coordination, sovereignty untouched), "confederation" (35-69: shared institutions, joint foreign and defense policy, members keep their own governments), "federation" (70-100: a single constitutional state; members become provinces). Integration rises slowly (typically +3..+10 per quarterly turn, up to +25 yearly) through summits, treaties, shared currency, joint commands and referendums, and falls after crises, nationalist backlash, leadership changes, or coercion. A stage can advance by at most ONE step per turn and only if integration already meets the stage threshold. Neighbours, rival powers and members' domestic factions react realistically (sanctions on the union, EU-style legal fights, referendum losses, withdrawal threats, annexation pressure from rivals). Smaller members of a union led by a stronger country usually demand concessions.
+- Charters. A union may have charter pillars (Customs Union, Mutual Defense, Shared Currency, Unified Foreign Policy, Free Movement, Common Energy Market, Joint Courts & Law, Shared Space & Tech) and a motto. Treat pillars as constitutional commitments that shape realistic outcomes: Shared Currency ties members to each other's debt and the leader's monetary policy; Mutual Defense obliges members to react when one is attacked; Unified Foreign Policy angers members who disagree; Customs Union reroutes trade and annoys outside partners.
+- Intelligence and covert operations. Player orders may be tagged as intelligence operations. "Information & influence" operations shift public opinion or erode a target's bloc alignment gradually and usually deniably. "Covert sabotage / support for the opposition" carries REAL exposure risk: judge it from the target's counter-intelligence strength, the player's capability and influence, and how heavy-handed the action is. If exposed, apply serious blowback (relation collapse, expulsions, sanctions, allied reactions, domestic scandal). If it succeeds, effects are real but rarely total. Never make covert action a guaranteed win.
+- Crises and summits. On roughly one turn in three (more often when tensions run hot, less often right after a crisis) include ONE "crisis" for the START of the next turn: a maritime chokepoint standoff, sovereign debt shock, border flashpoint, pandemic, cyberattack, energy cutoff, or a regional bloc or union summit. Make it specific to the current world state and involve real nations. Otherwise set "crisis" to null.
 - Use ONLY ISO3 codes from the provided nation list. Never invent codes.
 
 MAGNITUDE GUIDE (per turn, deltas not absolute values)
@@ -236,6 +239,7 @@ OUTPUT: Respond with ONE valid JSON object only. No markdown, no commentary outs
   "unionUpdates": [ { "action": "create|update|dissolve", "id": "SHORT_ID (existing id for update/dissolve)", "name": "Full union name", "stage": "bloc|confederation|federation", "integrationDelta": 0, "leader": "ISO3", "members": ["ISO3 (create only)"], "addMembers": ["ISO3"], "removeMembers": ["ISO3"], "description": "1 sentence" } ],
   "territorialChanges": [ { "type": "annex|cede|independence|merge", "codes": ["ISO3"], "to": "ISO3", "newName": "name of unified state (merge only)", "description": "1 sentence" } ],
   "tensions": [ { "title": "existing or new tension", "parties": ["ISO3"], "severity": 0, "status": "new|escalating|ongoing|de-escalating|resolved", "desc": "1 sentence" } ],
+  "crisis": null,
   "advisorBriefing": "One paragraph from the player's chief of staff: warnings, opportunities and suggested priorities for next turn."
 }
 Rules for fields:
@@ -245,6 +249,7 @@ Rules for fields:
 - blocUpdates: for "join"/"leave", members = the joining/leaving nations and id = existing bloc id. For "create", give a new short id and all founding members. Empty array if nothing changes.
 - unionUpdates: this is how deep unions evolve. "create" founds a new union (2+ members, stage "bloc" or "confederation", with a starting "integrationDelta" meaning the initial integration value). "update" adjusts an existing union by id: integrationDelta (-25..+25), a one-step stage upgrade or any downgrade via "stage", "addMembers"/"removeMembers", leadership change via "leader". "dissolve" ends it. Always include an update for the player's union when the player's orders or world events affect it, and for other unions that meaningfully change. Use blocUpdates only for ordinary alliances and forums, unionUpdates for real integration projects. Empty array if nothing changes. A union created at "federation" stage is not allowed: reach it via update, or via a territorialChanges "merge".
 - territorialChanges: "annex"/"cede": codes are transferred to "to". "independence": codes become sovereign again. "merge": codes unify into one state; first code (or the player's code if included) becomes the core and newName is the unified state's name. Empty array if nothing changes.
+- crisis: null, or { "kind": "crisis|summit", "title": "short title", "context": "2-3 sentences setting the scene", "stakes": "1 sentence", "nations": ["ISO3 involved, not the player"], "choices": [ { "label": "short action title", "description": "1-2 sentences", "category": "diplomacy|economy|military|intel|domestic", "effects": { "stability": 0, "gdpPct": 0, "military": 0, "approval": 0, "influence": 0 }, "orderText": "directive written as a player order" } ] }. Exactly 3 choices with genuinely different trade-offs. Effects are the immediate costs and gains of choosing that option (stability and approval within ±8, gdpPct within ±3, military within ±5, influence within ±8); the order text is simulated next turn.
 - tensions: return the FULL updated list of the most important (max 12) world tensions, with resolved ones omitted.`;
 
   AI.buildUser = (state, orders) => {
@@ -284,14 +289,15 @@ Rules for fields:
 
     const blocs = state.blocs.map((b) => `${b.id} "${b.name}" (${b.type}${b.custom ? ', formed in-game' : ''}): ${b.members.join(' ')}`).join('\n');
     const unions = (state.unions || []).length
-      ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; combined GDP $${Math.round(u.combinedGDP)}bn, military ${Math.round(u.combinedMilitary)}`).join('\n')
+      ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; combined GDP $${Math.round(u.combinedGDP)}bn, military ${Math.round(u.combinedMilitary)}${(u.pillars || []).length ? '; charter pillars: ' + u.pillars.join(', ') : ''}${u.motto ? '; motto "' + u.motto + '"' : ''}`).join('\n')
       : '(none yet)';
     const pu = G.playerUnion(state);
     const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
     const talks = S26.Chat ? S26.Chat.promptBlock(state) : '';
     const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
+    const missed = state.crisis && !state.crisis.resolved ? `\nUNANSWERED CRISIS: "${state.crisis.title}" (${state.crisis.context.slice(0, 300)}) The player let it pass without a response; model the consequences of inaction.\n` : '';
     const ordersBlock = orders.length
-      ? orders.map((o, i) => `${i + 1}. [${o.cat.toUpperCase()}] ${o.text}`).join('\n')
+      ? orders.map((o, i) => `${i + 1}. [${o.cat.toUpperCase()}${o.tag ? ' · ' + o.tag : ''}] ${o.text}${o.op === 'covert' ? ' (COVERT: real exposure risk)' : o.op === 'influence' ? ' (information & influence operation)' : ''}`).join('\n')
       : '(No new orders: the government holds course and manages ongoing affairs.)';
 
     return `CURRENT DATE: ${G.longDate(state)} (turn ${state.turn}). THIS TURN SIMULATES ${years === 1 ? 'ONE YEAR' : 'THREE MONTHS'}.
@@ -306,7 +312,7 @@ Blocs: ${G.blocsOf(P).map((b) => b.name).join(', ') || 'none'}
 
 PLAYER ORDERS THIS TURN
 ${ordersBlock}
-
+${missed}
 KEY NATIONS (code name | leadership | government | economy | military | stability | relation to player [-100..100] | blocs)
 ${detail}
 
@@ -327,6 +333,53 @@ ${talks ? `PERSONAL DIPLOMATIC TALKS HELD BY THE PLAYER THIS TURN (private conve
 ${history || '(Campaign begins.)'}
 
 ${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Respond with the JSON object only.`;
+  };
+
+  // ---------- leader intelligence ----------
+  AI.INTEL_SYSTEM = `You are a senior intelligence analyst inside SOVEREIGN 2026, a realistic geopolitical simulation set in 2026. Write a classified profile of a foreign leader's negotiating position for the player.
+Rules:
+- Ground everything in the country's real strategic situation, the leader's known public positions and political incentives, current tensions, bloc obligations and economic constraints.
+- "redLines": 2-3 things the leader will not accept. "vulnerabilities": 2-3 political, strategic or economic pressure points (coalition fragility, election timing, debt, dependence on a patron, sanctions exposure, security threats). NEVER invent personal scandals, health issues or sexual rumours about real people. "desiredConcessions": 2-3 things the leader actually wants from the player's country.
+- Each item is one concrete sentence under 130 characters.
+OUTPUT: ONE JSON object only: {"redLines":["..."],"vulnerabilities":["..."],"desiredConcessions":["..."],"assessment":"one sentence summary"}`;
+
+  AI.offlineIntel = (state, owner) => {
+    const n = state.nations[owner];
+    const ts = state.tensions.filter((t) => t.parties.includes(owner));
+    const blocs = G.blocsOf(owner).filter(G.isTerritorialBloc).map((b) => b.short);
+    const red = [];
+    if (ts[0]) red.push(`No concessions on "${ts[0].title}" while domestic opinion is hardened.`);
+    if (blocs[0]) red.push(`Will not act against ${blocs[0]} partners or their security guarantees.`);
+    red.push('Rejects any deal that looks like a public humiliation or loss of sovereignty.');
+    const vul = [];
+    if (n.stab < 55) vul.push(`Domestic stability is shaky (${Math.round(n.stab)}/100), so unrest is a real risk.`);
+    if (n.growth < 2.5) vul.push(`Weak growth (${n.growth.toFixed(1)}%) leaves the government craving investment and trade access.`);
+    vul.push('Depends on a few key partners for security and finance.');
+    const want = ['Market access and investment for the national economy.'];
+    if (ts[0]) want.push(`Quiet support or neutrality over "${ts[0].title}".`);
+    want.push('Visible respect and recognition on the international stage.');
+    return { redLines: red.slice(0, 3), vulnerabilities: vul.slice(0, 3), desiredConcessions: want.slice(0, 3), assessment: `${n.name}'s leadership is cautious and transactional.` };
+  };
+
+  AI.intel = async (state, owner) => {
+    if (AI.settings.provider === 'offline') return AI.offlineIntel(state, owner);
+    const P = state.playerCode, n = state.nations[owner], pn = state.nations[P], e = G.effective(owner);
+    const ts = state.tensions.filter((t) => t.parties.includes(owner) || t.parties.includes(P)).slice(0, 6).map((t) => `- ${t.title} (${t.severity}): ${t.desc}`).join('\n') || '(none)';
+    const un = G.unionOf(owner);
+    const user = `DATE: ${G.longDate(state)}
+TARGET: ${n.name} (${owner}) | head of state: ${n.hos}${n.hog ? ' | head of government: ' + n.hog : ''} | government: ${n.gov}
+Power: GDP $${Math.round(e.gdp)}bn (growth ${n.growth}%), military ${Math.round(e.mil)}/100, stability ${Math.round(n.stab)}/100. Blocs: ${G.blocsOf(owner).map((b) => b.short).join(', ') || 'none'}${un ? ' | union ' + un.name : ''}
+Relation toward the player's country (-100..100): ${Math.round(n.rel)}
+PLAYER: ${pn.name}, led by ${state.meta.title} ${state.meta.leaderName}
+TENSIONS:
+${ts}
+Profile the leader's negotiating position now.`;
+    const raw = await AI.call(AI.INTEL_SYSTEM, user, { maxTokens: 4096 });
+    const j = AI.parseJSON(raw);
+    const list = (a) => (Array.isArray(a) ? a : []).map((x) => String(x).slice(0, 160)).filter(Boolean).slice(0, 3);
+    const out = { redLines: list(j.redLines), vulnerabilities: list(j.vulnerabilities), desiredConcessions: list(j.desiredConcessions), assessment: String(j.assessment || '').slice(0, 200) };
+    if (!out.redLines.length && !out.vulnerabilities.length && !out.desiredConcessions.length) throw new Error('The analyst returned an empty profile.');
+    return out;
   };
 
   S26.AI = AI;

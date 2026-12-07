@@ -86,19 +86,23 @@ OUTPUT: ONE JSON object only, no markdown:
     const tens = st.tensions.filter((t) => t.parties.includes(owner) || t.parties.includes(P)).slice(0, 6).map((t) => `- ${t.title} (severity ${t.severity}): ${t.desc}`).join('\n') || '(none notable)';
     const hist = chat.msgs.filter((m) => m.r !== 's').slice(-14).map((m) => `${m.r === 'p' ? 'PLAYER' : 'YOU'}: ${m.t}`).join('\n') || '(this is the start of the conversation)';
     const recent = st.chronicle.slice(-2).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 450)}`).join('\n') || '(campaign just began)';
+    const iv = st.intel && st.intel[owner];
+    const priv = iv ? `\nYOUR PRIVATE POSITION (the player's intelligence service has learned this; stay consistent with it, and if the player leverages one of these points precisely and credibly, react realistically: surprise, anger, or a concession)\nRed lines: ${iv.redLines.join(' | ')}\nVulnerabilities: ${iv.vulnerabilities.join(' | ')}\nWhat you want: ${iv.desiredConcessions.join(' | ')}\n` : '';
+    const charter = un && (un.pillars || []).length ? ` (charter pillars: ${un.pillars.join(', ')})` : '';
     return `DATE: ${G.longDate(st)}
 
 YOU ARE: ${f.role}${f.name ? ' ' + f.name : ''} of ${n.name}.
 ${f.authority ? 'You hold real authority to agree binding terms.' : 'You are an official: you can recommend, but cannot bind your government.'}
 Your country: ${n.name} | government: ${n.gov} | head of state: ${n.hos}${n.hog ? ' | head of government: ' + n.hog : ''}
 Power: GDP $${Math.round(e.gdp)}bn, military index ${Math.round(e.mil)}/100, domestic stability ${Math.round(n.stab)}/100
-Blocs: ${blocs}${un ? ' | union: ' + un.name + ' (' + un.stage + ')' : ''}
+Blocs: ${blocs}${un ? ' | union: ' + un.name + ' (' + un.stage + ')' + charter : ''}
 Your attitude toward the player's country (relation -100..100): ${Math.round(n.rel)}. Current personal trust in the player: ${chat.trust} on a scale of -10 (hostile) to +10 (trusting).
 
 THE PLAYER leads ${pn.name}: ${st.meta.title} ${st.meta.leaderName}. Vision: ${st.meta.vision || 'unspecified'}.
 Player power: GDP $${Math.round(pe.gdp)}bn, military index ${Math.round(pe.mil)}/100, stability ${Math.round(pn.stab)}/100, global influence ${Math.round(st.player.influence)}/100. Blocs: ${pblocs}${pun ? ' | union: ' + pun.name + ' (' + pun.stage + ')' : ''}
 Territories administered by the player: ${G.realm(P).filter((c) => c !== P).map((c) => st.nations[c].name).join(', ') || 'none'}
 
+${priv}
 TENSIONS INVOLVING YOU OR THE PLAYER
 ${tens}
 
@@ -215,6 +219,11 @@ Reply in character as the JSON object.`;
     const fillL = t >= 0 ? 50 : 50 + t * 5;
     const fillW = Math.abs(t) * 5;
     const col = t >= 3 ? 'var(--good)' : t <= -3 ? 'var(--bad)' : 'var(--warn)';
+    const iv = st.intel && st.intel[owner];
+    const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
+    const intel = iv
+      ? `<details class="intel-strip" open><summary>Intel file <small>turn ${iv.turn}</small></summary><div class="intel-grid"><div><b>Hidden red lines</b><ul>${li(iv.redLines)}</ul></div><div><b>Secret vulnerabilities</b><ul>${li(iv.vulnerabilities)}</ul></div><div><b>Desired concessions</b><ul>${li(iv.desiredConcessions)}</ul></div></div>${iv.assessment ? `<div class="intel-note">${esc(iv.assessment)}</div>` : ''}</details>`
+      : `<div class="intel-strip none"><span>No intel on file.</span><button class="btn small" id="chat-intel" ${st.player.influence < 10 ? 'disabled' : ''}>Gather Leader Intel · 10 Influence</button></div>`;
     const bubbles = chat.msgs.map((m) => {
       if (m.r === 's') return `<div class="cm sys">${esc(m.t)}</div>`;
       const who = m.r === 'p' ? 'You' : esc(figLabel(f, nation));
@@ -237,6 +246,7 @@ Reply in character as the JSON object.`;
         <div class="trust-bar"><i class="mid"></i><i class="fill" style="left:${fillL}%;width:${fillW}%;background:${col}"></i></div>
         <div class="trust-scale"><span>−10</span><span>0</span><span>+10</span></div>
       </div>
+      ${intel}
       <div class="chat-log" id="chat-log">${bubbles}${typing}</div>
       ${chat.msgs.some((m) => m.r === 'p') ? '' : `<div class="chat-suggest">${SUGGEST_LABEL.map((s, i) => `<button class="chip" data-sg="${i}">${esc(s)}</button>`).join('')}</div>`}
       ${deal}
@@ -249,6 +259,7 @@ Reply in character as the JSON object.`;
     const send = () => { const ta = $('#chat-input'); const v = ta.value; ta.value = ''; Chat.send(v); };
     $('#chat-send').onclick = send;
     $('#chat-input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+    const gi = $('#chat-intel'); if (gi) gi.onclick = async () => { gi.disabled = true; await S26.UI.gatherIntel(owner); };
     const sd = $('#chat-senddeal'); if (sd && !sd.disabled) sd.onclick = Chat.sendDeal;
   };
 

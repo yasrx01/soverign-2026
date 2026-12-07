@@ -75,6 +75,11 @@
       blocs: U.deep(S26.BLOCS),
       unions: [],
       chats: {},
+      intel: {},
+      crisis: null,
+      pendingCharter: null,
+      lastCrisisTurn: 0,
+      clock: '2026-01-01',
       tensions: U.deep(S26.TENSIONS).map((t) => ({ ...t, status: 'ongoing' })),
       chronicle: [],
       advisor: '',
@@ -137,6 +142,9 @@
     state.unions = (state.unions || []).filter((u) => u.members.length >= 2);
     state.unions.forEach((u) => {
       if (!u.members.includes(u.leaderCountry)) u.leaderCountry = u.members[0];
+      if (!u.flag) u.flag = S26.Flags.defaultFor(u);
+      u.pillars = Array.isArray(u.pillars) ? u.pillars : [];
+      u.motto = u.motto || '';
       const owners = [...new Set(u.members.map((m) => G.ownerOf(m, state)))];
       const eff = owners.map((o) => ({ o, e: G.effective(o, state) }));
       const lead = G.ownerOf(u.leaderCountry, state);
@@ -146,7 +154,7 @@
       u.combinedMilitary = U.clamp(leadMil + 0.5 * eff.filter((x) => x.o !== lead).reduce((a, x) => a + x.e.mil, 0), 0, 100);
     });
   };
-  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; G.refreshUnions(s); } return s; };
+  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; s.intel = s.intel && typeof s.intel === 'object' ? s.intel : {}; if (!s.clock) s.clock = G.clockFromDate(s); if (s.crisis === undefined) s.crisis = null; G.refreshUnions(s); } return s; };
 
   // ---------- derived ----------
   function blocIds(state, code) { return state.blocs.filter((b) => b.members.includes(code)).map((b) => b.id); }
@@ -193,9 +201,20 @@
     const months = ['January', 'April', 'July', 'October'];
     return state.meta.pace === 'yearly' ? `January ${state.date.year}` : `${months[state.date.q - 1]} ${state.date.year}`;
   };
+  const pad2 = (n) => String(n).padStart(2, '0');
+  G.clockFromDate = (s) => `${s.date.year}-${pad2((s.date.q - 1) * 3 + 1)}-01`;
+  G.addMonths = (iso, n) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const idx = (m - 1) + n;
+    const ny = y + Math.floor(idx / 12), nm = ((idx % 12) + 12) % 12;
+    const dim = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+    return `${ny}-${pad2(nm + 1)}-${pad2(Math.min(d, dim))}`;
+  };
+  G.clockLabel = (state = G.state, iso = state.clock) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   G.advanceDate = (state = G.state) => {
     if (state.meta.pace === 'yearly') state.date.year += 1;
     else { state.date.q += 1; if (state.date.q > 4) { state.date.q = 1; state.date.year += 1; } }
+    state.clock = G.addMonths(state.clock || G.clockFromDate(state), state.meta.pace === 'yearly' ? 12 : 3);
     state.turn += 1;
   };
   G.yearsPerTurn = (state = G.state) => state.meta.pace === 'yearly' ? 1 : 0.25;

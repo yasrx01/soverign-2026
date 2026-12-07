@@ -66,6 +66,8 @@
     const years = G.yearsPerTurn(state);
     const k = years === 1 ? 1.8 : 1; // larger caps for yearly turns
     const periodLabel = G.dateLabel(state);
+    const clockFrom = state.clock;
+    state.crisis = null;
     const turn = state.turn;
     const deltas = [];
     const before = { ...G.effective(P), approval: state.player.approval, influence: state.player.influence };
@@ -180,6 +182,7 @@
           color: G.nextUnionColor(state), leaderCountry: lead && members.includes(lead) ? lead : (members.includes(P) ? P : members[0]),
           members, founded: periodLabel, desc: txt(x.description, 300), combinedGDP: 0, combinedMilitary: 0 };
         state.unions.push(u);
+        if (members.some((c) => G.ownerOf(c, state) === P)) state.pendingCharter = u.id;
         unionEvents.push(`${u.name} founded as a ${G.STAGE_LABEL[stage].toLowerCase()}`);
         deltas.push({ code: u.leaderCountry, label: `Union Formed: ${u.short}`, dir: 'event' });
         members.forEach((c) => note(c, `Founding member of the ${u.name}.`));
@@ -214,6 +217,7 @@
         const up = G.STAGES[cur + 1];
         if (u.integration >= G.STAGE_MIN[up]) {
           u.stage = up;
+          if (G.unionOf(P, state) === u) state.pendingCharter = u.id;
           unionEvents.push(`${u.name} advanced to a ${G.STAGE_LABEL[up].toLowerCase()}`);
           deltas.push({ code: u.leaderCountry, label: `Union Stage: ${u.short} → ${G.STAGE_LABEL[up]}`, dir: 'event' });
           u.members.forEach((c) => note(c, `The ${u.name} became a ${G.STAGE_LABEL[up].toLowerCase()}.`));
@@ -277,6 +281,7 @@
             color: G.nextUnionColor(state), leaderCountry: core, members: codes.filter((c) => freeFor(c, null)), founded: periodLabel,
             desc: txt(t.description, 300) || 'Unified state', combinedGDP: 0, combinedMilitary: 0 });
         }
+        { const mu = state.unions.find((x) => x.members.includes(core)); if (mu && G.unionOf(P, state) === mu) state.pendingCharter = mu.id; }
         note(core, txt(t.description, 200) || `Proclaimed the ${newName}, uniting ${codes.map((c) => state.nations[c].originalName || state.nations[c].name).join(', ')}.`);
         deltas.push({ code: core, label: `Union Formed: ${newName}`, dir: 'event' });
         terrEvents.push(txt(t.description, 300) || `${newName} proclaimed`);
@@ -334,6 +339,12 @@
       entry.terrEvents.push(`${state.nations[P].name} has lost its sovereignty.`);
     }
     G.advanceDate(state);
+    entry.clockFrom = clockFrom;
+    entry.clockTo = state.clock;
+    if (!state.gameOver && state.turn - (state.lastCrisisTurn || 0) >= 2) {
+      const cr = E.sanitizeCrisis(state, r.crisis || r.nextCrisis);
+      if (cr) { state.crisis = cr; state.lastCrisisTurn = state.turn; }
+    }
     return entry;
   };
 
@@ -358,7 +369,8 @@
       let chance = 0.42 + inf / 220 + (tgt ? state.nations[tgt].rel / 400 : 0);
       if (tgt && state.nations[tgt].gdp > pn.gdp * 3) chance -= 0.15;
       const roll = Math.random();
-      const outcome = roll < chance * 0.7 ? 'success' : roll < chance + 0.12 ? 'partial' : roll > 0.93 ? 'backfired' : 'failed';
+      let outcome = roll < chance * 0.7 ? 'success' : roll < chance + 0.12 ? 'partial' : roll > 0.93 ? 'backfired' : 'failed';
+      if (o.op === 'covert' && outcome !== 'backfired' && Math.random() < (outcome === 'success' ? 0.2 : 0.4)) outcome = 'backfired';
       const m = { success: 1, partial: 0.5, failed: -0.2, backfired: -1 }[outcome];
       let why = '';
       if (o.cat === 'diplomacy') {
@@ -396,6 +408,7 @@
         targets.forEach((c) => { nu(c).relation += /exercise|joint/.test(t) ? 6 : -10; });
         why = 'Defense ministries moved ahead; neighbours watched closely.';
       } else if (o.cat === 'intel') {
+        if (o.op === 'influence' && outcome !== 'backfired') targets.forEach((c) => { nu(c).relation += Math.round(7 * Math.max(m, 0.3)); });
         if (outcome === 'backfired') { targets.forEach((c) => { nu(c).relation -= 30; }); out.player.influence -= 6; why = 'Operatives were exposed, triggering a diplomatic scandal.'; }
         else { targets.forEach((c) => { nu(c).stability -= Math.round(U.rand(2, 6) * Math.max(m, 0)); }); why = m > 0 ? 'Assets in place report valuable intelligence.' : 'The network failed to gain traction.'; }
       } else {
@@ -431,12 +444,88 @@
     out.headlines.push({ type: 'cable', title: 'Cable: Strategic outlook', body: `FROM: NATIONAL INTELLIGENCE COUNCIL — Great-power competition intensifying. ${state.tensions[0]?.title || 'Global hotspots'} remains the principal risk to stability.`, nations: [] });
     out.nationUpdates = Object.values(upd);
     out.tensions = state.tensions.map((t) => ({ ...t, severity: U.clamp(t.severity + Math.round(U.rand(-6, 6)), 5, 100) }));
+    out.crisis = Math.random() < 0.45 ? E.offlineCrisis(state, nearby) : null;
     out.turnSummary = orders.length
       ? `${G.longDate(state)}: ${state.meta.title} ${state.meta.leaderName}'s government pursued ${orders.length} major initiative${orders.length > 1 ? 's' : ''}, with ${out.orderOutcomes.filter((o) => o.outcome === 'success').length} judged clear successes.\nAbroad, ${out.headlines.filter((h) => h.type === 'breaking' || h.type === 'world').slice(-2).map((h) => `“${h.title}”`).join(' and ')} dominated the news cycle.`
       : `${G.longDate(state)}: ${pn.name} held course while the world moved on. ${out.headlines[0]?.title || ''}.`;
     const low = pn.stab < 45 ? 'Domestic stability is fragile, so prioritize reforms before foreign adventures.' : state.player.approval < 40 ? 'Approval is sliding; a popular domestic win would help.' : 'Our position is solid; this is the moment to expand regional influence.';
     out.advisorBriefing = `(Offline simulator) ${low} Configure an AI model in Settings for richer, more realistic consequences.`;
     return out;
+  };
+
+  // ---------- turn-start crises & summits ----------
+  const CRISIS_CATS = ['diplomacy', 'economy', 'military', 'intel', 'domestic'];
+  E.sanitizeCrisis = function (state, c) {
+    if (!c || typeof c !== 'object' || !c.title) return null;
+    const P = state.playerCode;
+    const choices = arr(c.choices).slice(0, 3).map((ch) => {
+      const ef = ch && typeof ch.effects === 'object' && ch.effects ? ch.effects : {};
+      const cat = String(ch?.category || '').toLowerCase();
+      return {
+        label: txt(ch?.label, 70), description: txt(ch?.description, 280),
+        orderText: txt(ch?.orderText || `${ch?.label || ''}. ${ch?.description || ''}`, 500),
+        category: CRISIS_CATS.includes(cat) ? cat : 'diplomacy',
+        effects: {
+          stability: U.clamp(Math.round(U.num(ef.stability)), -8, 8), gdpPct: U.clamp(+U.num(ef.gdpPct).toFixed(1), -3, 3),
+          military: U.clamp(Math.round(U.num(ef.military)), -5, 5), approval: U.clamp(Math.round(U.num(ef.approval)), -8, 8), influence: U.clamp(Math.round(U.num(ef.influence)), -8, 8),
+        },
+      };
+    }).filter((x) => x.label);
+    if (choices.length < 2) return null;
+    return {
+      id: U.uid(), kind: String(c.kind).toLowerCase() === 'summit' ? 'summit' : 'crisis',
+      title: txt(c.title, 100), context: txt(c.context, 800), stakes: txt(c.stakes, 280),
+      nations: [...new Set(arr(c.nations).map((x) => G.resolveCode(x, state)).filter((x) => x && x !== P && x !== 'ATA'))].slice(0, 5),
+      choices, turn: state.turn, resolved: false,
+    };
+  };
+
+  E.offlineCrisis = function (state, nearby) {
+    const P = state.playerCode, pn = state.nations[P];
+    const names = (codes) => codes.map((c) => state.nations[c].name).join(', ');
+    const kinds = ['standoff', 'debt', 'summit'];
+    const kind = U.pick(kinds);
+    if (kind === 'standoff' && state.tensions.length) {
+      const t = U.pick(state.tensions.slice(0, 8));
+      const inv = t.parties.filter((c) => c !== P && state.nations[c]).slice(0, 3);
+      return {
+        kind: 'crisis', title: `Standoff: ${t.title}`, nations: inv,
+        context: `${t.desc} Forces on both sides are on heightened alert, and ${names(inv) || 'the parties'} are pressing capitals to state their positions before the situation spirals.`,
+        stakes: 'A miscalculation could trigger wider conflict and energy-market shocks.',
+        choices: [
+          { label: 'Broker a de-escalation summit', description: 'Offer our good offices and host emergency talks.', category: 'diplomacy', effects: { influence: 4, approval: 2, gdpPct: -0.2 }, orderText: `Convene emergency mediation talks between the parties in the standoff over "${t.title}" and offer our good offices.` },
+          { label: 'Raise readiness and deploy forces', description: 'Signal resolve with a visible military posture.', category: 'military', effects: { military: 3, approval: 3, stability: -2, influence: -2, gdpPct: -0.4 }, orderText: `Raise military readiness and make a visible deployment in response to the standoff over "${t.title}" to deter escalation.` },
+          { label: 'Press for restraint with economic leverage', description: 'Quietly use trade and finance to push both sides back.', category: 'economy', effects: { influence: 3, gdpPct: -0.6 }, orderText: `Use economic leverage and trade channels to press the parties in the standoff over "${t.title}" toward restraint.` },
+        ],
+      };
+    }
+    if (kind === 'debt') {
+      const pool = Object.values(state.nations).filter((n) => n.playable && n.id !== P && n.gdp > 40 && n.gdp < 900 && n.stab < 62).map((n) => n.id);
+      const c = pool.length ? U.pick(pool) : null;
+      if (c) return {
+        kind: 'crisis', title: `Sovereign debt shock in ${state.nations[c].name}`, nations: [c],
+        context: `Bond yields in ${state.nations[c].name} have spiked and its currency is sliding as lenders pull back. Contagion fears are spreading across emerging markets, and ${state.nations[c].name} is asking friends for help.`,
+        stakes: 'Default would hit regional banks and could trigger unrest.',
+        choices: [
+          { label: 'Offer an emergency credit line', description: 'Lend directly in return for political goodwill.', category: 'economy', effects: { influence: 5, approval: -2, gdpPct: -0.5 }, orderText: `Offer ${state.nations[c].name} an emergency credit line and swap facility to stabilise its finances.` },
+          { label: 'Coordinate an international rescue', description: 'Organise partners and the IMF around a shared package.', category: 'diplomacy', effects: { influence: 3, gdpPct: -0.2 }, orderText: `Coordinate an international rescue package for ${state.nations[c].name} with partners and the IMF.` },
+          { label: 'Ring-fence our exposure', description: 'Protect our own banks and stay out of the bailout.', category: 'economy', effects: { gdpPct: 0.2, stability: 1, influence: -3 }, orderText: `Ring-fence our banks and investors against exposure to ${state.nations[c].name} and stay out of any bailout.` },
+        ],
+      };
+    }
+    const bloc = G.blocsOf(P).find((b) => b.members.length >= 3 && b.members.length <= 40 && G.isTerritorialBloc(b));
+    const inv = (bloc ? bloc.members.filter((c) => c !== P) : nearby).filter((c) => state.nations[c]).slice(0, 4);
+    const label = bloc ? bloc.short : 'regional leaders';
+    return {
+      kind: 'summit', title: bloc ? `Emergency summit of the ${bloc.short}` : 'Emergency regional summit', nations: inv,
+      context: `${pn.name} is invited to an emergency gathering of ${label} after a string of disputes over security and trade. ${names(inv.slice(0, 3))} are expected to push competing agendas, and the final communique is still open.`,
+      stakes: 'The tone you set here shapes alignments for months.',
+      choices: [
+        { label: 'Press a bold common agenda', description: 'Lead with a concrete joint plan on security and trade.', category: 'diplomacy', effects: { influence: 3, approval: 1, stability: -1 }, orderText: `At the emergency summit of ${label}, press a bold common agenda on security and trade and rally partners behind it.` },
+        { label: 'Play honest broker', description: 'Bridge the divides and protect consensus.', category: 'diplomacy', effects: { influence: 2, stability: 1 }, orderText: `At the emergency summit of ${label}, act as an honest broker to bridge divides and protect consensus.` },
+        { label: 'Send a deputy and keep distance', description: 'Avoid commitments and focus on home affairs.', category: 'domestic', effects: { influence: -3, approval: 1, stability: 1 }, orderText: `Send a deputy to the emergency summit of ${label} and avoid new commitments while focusing on domestic priorities.` },
+      ],
+    };
   };
 
   S26.Engine = E;

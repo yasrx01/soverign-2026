@@ -398,7 +398,7 @@
       turn, dateLabel: periodLabel, engine: engineLabel,
       summary: txt(r.turnSummary || r.summary || 'The period passed without a detailed report.', 6000),
       orders: orders.map((o) => ({ cat: o.cat, text: o.text })),
-      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents, ledgerEvents, worldMoves, playerFactions: factionDelta, chokeEvents: chokeFx.changes, chokeFx: { inf: chokeFx.inf, gdp: chokeFx.gdp, shock: chokeFx.shock },
+      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents, ledgerEvents, worldMoves, playerFactions: factionDelta, chokeEvents: chokeFx.changes, snapshot: { gdp: after.gdp, mil: after.mil, stab: state.nations[P].stab, approval: after.approval, influence: after.influence }, chokeFx: { inf: chokeFx.inf, gdp: chokeFx.gdp, shock: chokeFx.shock },
       playerDelta: { gdp: after.gdp - before.gdp, stab: after.stab - before.stab, mil: after.mil - before.mil, approval: after.approval - before.approval, influence: after.influence - before.influence },
     };
     state.chronicle.push(entry);

@@ -313,7 +313,7 @@ Rules for fields:
     const ledger = G.ledgerBlock(state, [...relevant], 3400);
     const chokeBlock = S26.CHOKEPOINTS.map((c) => { const s = state.chokepoints[c.id]; const a = S26.Choke.access(state, c); return `- ${c.id} ${c.name}: ${s.status} | holders ${c.holders.join(', ')}${(c.patrons || []).length ? ' (patron ' + c.patrons.join(', ') + ')' : ''} | ~${c.share}% of world trade | player access ${Math.round(a.score * 100)}%${s.note ? ' | ' + s.note : ''}`; }).join('\n');
     const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
-    const talks = S26.Chat ? S26.Chat.promptBlock(state) : '';
+    const talks = [S26.Chat ? S26.Chat.promptBlock(state) : '', S26.Summit ? S26.Summit.promptBlock(state) : ''].filter(Boolean).join('\n');
     const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
     const missed = state.crisis && !state.crisis.resolved ? `\nUNANSWERED CRISIS: "${state.crisis.title}" (${state.crisis.context.slice(0, 300)}) The player let it pass without a response; model the consequences of inaction.\n` : '';
     const ordersBlock = orders.length

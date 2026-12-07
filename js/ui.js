@@ -280,6 +280,7 @@
       <div class="section"><div class="section-title">Diplomatic Channel</div>
         <button class="btn gold" style="width:100%" data-chat="hos">Speak with Leader${figs.list[0].name ? ': ' + esc(figs.list[0].name) : ''}</button>
         <div class="figure-list">${figs.list.slice(1).map((f) => `<button class="figure" data-chat="${f.id}"><span>${esc(f.name || f.role)}</span><small>${esc(f.name ? f.role : 'Minister / official')}</small></button>`).join('')}</div>
+        <button class="btn" style="width:100%;margin-top:8px" data-summit="1">Convene Regional Summit</button>
         ${owner !== id ? `<div class="muted small" style="margin-top:6px">${esc(n.name)} is administered by ${esc(st.nations[owner].name)}, so talks are held with its government.</div>` : ''}
       </div>` : '';
     const ops = figs ? UI.opsSection(id, owner) : '';
@@ -312,6 +313,7 @@
       if (UI.addOrder(tpl.cat, UI.fillTemplate(tpl))) { U.toast(`Order queued: ${tpl.label} → ${UI.targetName()}`, 'ok'); }
     });
     if (figs) UI.bindOps(id, owner);
+    $$('#tab-dossier [data-summit]').forEach((b) => b.onclick = () => S26.Summit.openSetup(id));
     $$('#tab-dossier [data-chat]').forEach((b) => b.onclick = () => S26.Chat.openWith(id, b.dataset.chat));
     $$('#tab-dossier [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
   };
@@ -329,6 +331,7 @@
           <div class="empty" style="text-align:left;padding:14px">${esc(nm(P))} is not part of a union. Deep integration moves through three stages: <b>Bloc</b> (trade and defense coordination), <b>Confederation</b> (shared institutions) and <b>Federation</b> (a single state). Select a friendly nation on the map, then propose a union.</div>
         </div>
         <div class="section"><div class="union-actions">
+          <button class="btn" data-ua="convene">Convene Regional Summit</button>
           <button class="btn" data-ua="found">Propose a union with ${esc(UI.targetName() || 'the selected nation')}</button>
         </div></div>
         <div class="section"><div class="section-title">Unions in the World</div>${otherHTML}</div>`;
@@ -366,6 +369,7 @@
         </div>
         ${u.desc ? `<div class="section muted small">${esc(u.desc)}</div>` : ''}
         <div class="section"><div class="section-title">Diplomatic Actions</div><div class="union-actions">
+          <button class="btn" data-ua="convene">Convene Regional Summit</button>
           <button class="btn" data-ua="summit">Host Integration Summit</button>
           <button class="btn" data-ua="invite">Invite ${esc(inviteTarget)} to Bloc</button>
           <button class="btn" data-ua="federate" ${u.stage === 'federation' ? 'disabled' : ''}>Propose Constitutional Federation</button>
@@ -377,6 +381,7 @@
     $$('#tab-union [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
     $$('#tab-union [data-ua]').forEach((b) => b.onclick = () => {
       const k = b.dataset.ua;
+      if (k === 'convene') { S26.Summit.openSetup(); return; }
       const tgt = UI.targetName();
       let text;
       if (k === 'found') {

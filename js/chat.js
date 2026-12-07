@@ -68,6 +68,7 @@ OUTPUT: ONE JSON object only, no markdown:
     if (!st || !st.nations[code]) return;
     const { owner } = Chat.figures(code);
     if (owner === st.playerCode) { U.toast('You cannot hold talks with your own government here.', 'err'); return; }
+    if (S26.Summit) S26.Summit.hideDrawer();
     Chat.cur = { owner, fig };
     Chat.render();
     $('#chat-drawer').classList.add('open');

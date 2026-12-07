@@ -32,6 +32,12 @@ The **Union** tab tracks deep integration in three stages: Bloc (0-34%), Confede
 ## Leader chat
 In any nation's Dossier, press **Speak with Leader** (or pick a minister) to open a 1-on-1 chat. The figure replies in character, a Trust meter (-10 to +10) tracks their attitude, and once a head of state or government agrees concrete terms you can press **Send Negotiated Deal to Orders**. Talks held this turn are also sent to the turn simulation, and the trust you build nudges that nation's relations when the turn resolves.
 
+## Calendar, charters, crises and covert ops
+- **Calendar:** exact dates (Jan 1, 2026). Time only moves when you press Execute Turn, then the calendar rolls forward while the turn's headlines appear. Click to skip.
+- **Flag & Charter:** in the Union tab, press Edit Flag & Charter (it also opens automatically when your union forms or advances a stage). Name, motto, flag, map color and 2-3 pillars are sent to the AI each turn.
+- **Crises & summits:** now and then a crisis or emergency summit appears at the start of a turn, with three responses and a Message Involved Leaders shortcut. Pick "Decide later" to negotiate first; the card stays in the Command tab.
+- **Intelligence & Covert Ops:** in a foreign Dossier. Intel (10 Influence) fills the chat header with the leader's red lines, vulnerabilities and wants. Influence ops (15) and covert ops (25) are queued as orders; removing one refunds the Influence.
+
 ## Gemini models
 The default is `gemini-flash-latest`. If a model returns 503/429/404 the game retries, then answers from the next available model and says so in a toast. Google retires old model names for new accounts, so pick a current one in Settings if you see a 404.
 
@@ -48,6 +54,8 @@ js/ai.js            Gemini / OpenRouter / Ollama adapters, prompt builder, toler
 js/engine.js        turn resolution, validation & clamping, offline simulator
 js/ui.js            top bar, dossier, command console, chronicle, modals
 js/chat.js          1-on-1 leader chat drawer and deal handoff
+js/flags.js         union flag SVG generator
+js/extras.js        calendar roll, charter designer, crises, intel and covert ops
 vendor/leaflet/     Leaflet 1.9.4
 ```
 

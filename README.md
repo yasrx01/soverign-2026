@@ -16,7 +16,7 @@ You can also double-click `index.html`, since the map data is bundled as a scrip
 
 | Provider | What you need |
 |---|---|
-| **Google Gemini** (free tier) | A key from https://aistudio.google.com/apikey · model `gemini-2.5-flash` (fast) or `gemini-2.5-pro` (deeper, slower) |
+| **Google Gemini** (free tier) | A key from https://aistudio.google.com/apikey · model `gemini-3.8-flash` (default), `gemini-4-hydrogen` (deep reasoning) or `gemini-3.5-flash-lite` (high quota) |
 | **OpenRouter** | A key from https://openrouter.ai/keys · any `:free` model, e.g. `deepseek/deepseek-r1:free` |
 | **Local Ollama** | `$env:OLLAMA_ORIGINS="*"; ollama serve`, then `ollama pull qwen2.5:14b` |
 | **Offline** | Nothing. A built-in rule-based simulator for trying out the interface |
@@ -49,7 +49,7 @@ In any nation's Dossier, press **Speak with Leader** (or pick a minister) to ope
 - **History:** the top-bar History button opens yearly chapters built from the campaign timeline, and a Generate Full Historical Retrospective button that asks the AI for a Wikipedia-style article.
 
 ## Gemini models
-The default is `gemini-flash-latest`. If a model returns 503/429/404 the game retries, then answers from the next available model and says so in a toast. Google retires old model names for new accounts, so pick a current one in Settings if you see a 404.
+The default is `gemini-3.8-flash`. Saved settings with any older model name are migrated to it on startup. If a call fails (429, 5xx, bad JSON) the game retries transient errors, then shows the exact error with **Retry** and **Switch Model** buttons. It never silently falls back to the offline simulator; that only runs when you pick Offline in Settings.
 
 ## Files
 

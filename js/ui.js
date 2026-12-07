@@ -157,8 +157,15 @@
       return;
     }
     const orders = [...(st.draftOrders || [])];
+    if (!orders.length && !confirm('Advance to next ' + (G.yearsPerTurn(st) === 1 ? 'year' : 'quarter') + ' with 0 executive orders? The world will continue evolving.')) return;
+    UI.runTurnFlow(orders);
+  };
+
+  UI.runTurnFlow = async (orders) => {
     const busy = $('#busy'), logEl = $('#busy-log');
+    const st = G.state;
     logEl.innerHTML = '';
+    busy.classList.remove('failed'); $('#busy-err').hidden = true; $('#be-pick').hidden = true;
     $('#busy-title').textContent = `Simulating ${G.dateLabel(st)} — world response…`;
     const log = (m) => { logEl.innerHTML += `<div>› ${esc(m)}</div>`; logEl.scrollTop = logEl.scrollHeight; };
     busy.classList.add('on');
@@ -178,11 +185,30 @@
       UI.showReport(entry);
       UI.waitFor = 'modal-report';
     } catch (e) {
-      busy.classList.remove('on');
       console.error(e);
-      U.toast(/Cancelled/.test(e.message) ? 'Turn cancelled. Your orders were kept.' : 'Turn failed: ' + e.message + ' Your orders were kept. Check Settings → Test Connection or try another model.', 'err', 20000);
-
+      if (/Cancelled/.test(e.message)) { busy.classList.remove('on'); U.toast('Turn cancelled. Your orders were kept.', 'ok'); }
+      else UI.showTurnError(e, orders);
     } finally { clearInterval(tick); }
+  };
+
+  UI.showTurnError = (e, orders) => {
+    const busy = $('#busy'), s = AI.settings;
+    busy.classList.add('failed');
+    $('#busy-title').textContent = 'Turn failed';
+    $('#be-msg').textContent = e.message + ' Your orders were kept, and nothing was simulated.';
+    $('#busy-err').hidden = false; $('#be-pick').hidden = true;
+    $('#be-retry').onclick = () => UI.runTurnFlow(orders);
+    $('#be-close').onclick = () => busy.classList.remove('on');
+    $('#be-switch').onclick = () => {
+      if (s.provider !== 'gemini') { busy.classList.remove('on'); UI.openSettings(); return; }
+      $('#be-model').innerHTML = AI.GEMINI_MODELS.map((m) => `<option value="${m.id}" ${m.id === s.gemini.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+      $('#be-pick').hidden = false;
+    };
+    $('#be-apply').onclick = () => {
+      AI.save({ ...s, gemini: { ...s.gemini, model: $('#be-model').value } });
+      UI.renderAIPill();
+      UI.runTurnFlow(orders);
+    };
   };
 
   UI.showReport = (entry) => {
@@ -512,6 +538,10 @@
       </div>
       <div class="bloc-tags" style="margin-top:10px">${blocs}</div>
       ${tension.length ? `<div class="small" style="margin-top:8px;color:var(--warn)">Involved in: ${esc(tension.join(' · '))}</div>` : ''}`;
+    // auto-fill the real head of state; stays editable (we only overwrite values we filled ourselves)
+    const ld = $('#ng-leader'), tt = $('#ng-title');
+    if (inc.name && (!ld.value.trim() || ld.value === UI.ngAutoName)) { ld.value = inc.name; UI.ngAutoName = inc.name; }
+    if (inc.title && (!tt.value.trim() || tt.value === UI.ngAutoTitle)) { tt.value = inc.title; UI.ngAutoTitle = inc.title; }
     const incBtn = $('#ng-incumbent');
     if (incBtn) incBtn.onclick = () => { $('#ng-leader').value = inc.name; $('#ng-title').value = inc.title || 'President'; };
     if (!$('#ng-title').value) $('#ng-title').placeholder = /PM|Prime/.test(b.hog || '') ? 'Prime Minister' : /King|Emir|Sultan/.test(b.hos || '') ? (b.hos.split(' ')[0]) : 'President';
@@ -542,11 +572,13 @@
   UI.openSettings = () => {
     const s = AI.settings;
     UI.provTab = s.provider;
-    $('#s-gem-key').value = s.gemini.key; $('#s-gem-model').value = s.gemini.model;
+    $('#s-gem-key').value = s.gemini.key;
+    $('#s-gem-model').innerHTML = AI.GEMINI_MODELS.map((m) => `<option value="${m.id}">${esc(m.label)}</option>`).join('');
+    $('#s-gem-model').value = AI.migrateModel(s.gemini.model);
     $('#s-or-key').value = s.openrouter.key; $('#s-or-model').value = s.openrouter.model;
     $('#s-ol-endpoint').value = s.ollama.endpoint; $('#s-ol-model').value = s.ollama.model;
     $('#s-temp').value = s.temperature; $('#s-temp-val').textContent = s.temperature;
-    $('#s-timeout').value = s.timeoutSec; $('#s-json').checked = s.jsonMode; $('#s-fallback').checked = s.fallback;
+    $('#s-timeout').value = s.timeoutSec; $('#s-json').checked = s.jsonMode;
     $('#s-test-result').textContent = ''; $('#s-test-result').className = 'test-result';
     UI.renderProvTabs();
     UI.openModal('modal-settings');
@@ -557,13 +589,12 @@
   };
   UI.readSettings = () => ({
     provider: UI.provTab,
-    gemini: { key: $('#s-gem-key').value.trim(), model: $('#s-gem-model').value.trim() || 'gemini-2.5-flash' },
+    gemini: { key: $('#s-gem-key').value.trim(), model: AI.migrateModel($('#s-gem-model').value) },
     openrouter: { key: $('#s-or-key').value.trim(), model: $('#s-or-model').value.trim() || 'deepseek/deepseek-r1:free' },
     ollama: { endpoint: $('#s-ol-endpoint').value.trim() || 'http://localhost:11434', model: $('#s-ol-model').value.trim() || 'qwen2.5:14b' },
     temperature: +$('#s-temp').value,
     timeoutSec: U.clamp(+$('#s-timeout').value || 240, 20, 900),
     jsonMode: $('#s-json').checked,
-    fallback: $('#s-fallback').checked,
   });
 
   // ---------- wiring ----------

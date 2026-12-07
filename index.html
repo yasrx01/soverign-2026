@@ -155,16 +155,7 @@
           <label class="field-label" for="s-gem-key">Gemini API Key <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">get a free key</a></label>
           <input id="s-gem-key" class="input mono" type="password" placeholder="AIza…" autocomplete="off" />
           <label class="field-label" for="s-gem-model">Model</label>
-          <input id="s-gem-model" class="input mono" list="gem-models" />
-          <datalist id="gem-models">
-            <option value="gemini-flash-latest"></option>
-            <option value="gemini-3.5-flash"></option>
-            <option value="gemini-3.1-flash-lite"></option>
-            <option value="gemini-2.5-flash"></option>
-            <option value="gemini-2.5-pro"></option>
-            <option value="gemini-2.5-flash-lite"></option>
-            <option value="gemini-2.0-flash"></option>
-          </datalist>
+          <select id="s-gem-model" class="input mono"></select>
         </div>
         <div class="prov-panel" data-p="openrouter">
           <label class="field-label" for="s-or-key">OpenRouter API Key <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">get a key</a></label>
@@ -204,7 +195,6 @@
             </div>
           </div>
           <label class="check"><input type="checkbox" id="s-json" /> Request native JSON mode where supported</label>
-          <label class="check"><input type="checkbox" id="s-fallback" /> Fall back to the offline simulator if the AI call fails</label>
         </details>
         <div class="test-row">
           <button class="btn" id="s-test">Test Connection</button>
@@ -284,6 +274,11 @@
       <div class="radar"><span></span></div>
       <div class="busy-title" id="busy-title">Simulating world response…</div>
       <div class="busy-log mono" id="busy-log"></div>
+      <div class="busy-err" id="busy-err" hidden>
+        <div class="be-msg" id="be-msg"></div>
+        <div class="be-pick" id="be-pick" hidden><select id="be-model" class="input mono"></select><button class="btn small" id="be-apply">Use &amp; retry</button></div>
+        <div class="be-row"><button class="btn primary" id="be-retry">Retry</button><button class="btn" id="be-switch">Switch Model</button><button class="btn ghost" id="be-close">Close</button></div>
+      </div>
       <button class="btn ghost small" id="busy-cancel">Cancel</button>
     </div>
   </div>

@@ -6,22 +6,32 @@
 
   AI.defaults = {
     provider: 'gemini',
-    gemini: { key: '', model: 'gemini-flash-latest' },
+    gemini: { key: '', model: 'gemini-3.8-flash' },
     openrouter: { key: '', model: 'deepseek/deepseek-r1:free' },
     ollama: { endpoint: 'http://localhost:11434', model: 'qwen2.5:14b' },
     temperature: 0.8,
     timeoutSec: 240,
     jsonMode: true,
-    fallback: false,
   };
+  AI.GEMINI_MODELS = [
+    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (Default: fast & smart)' },
+    { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (Deep reasoning / summits)' },
+    { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Ultra-fast / high quota)' },
+  ];
+  // Anything outside the supported list (2.x, 1.5, old aliases) is migrated to the default.
+  AI.migrateModel = (m) => (AI.GEMINI_MODELS.some((x) => x.id === m) ? m : AI.defaults.gemini.model);
   AI.load = () => {
     let s = {};
     try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { s = {}; }
     const d = AI.defaults;
-    if (s.gemini && s.gemini.model === 'gemini-2.5-flash') delete s.gemini.model;
+    let migrated = false;
+    if (s.gemini && s.gemini.model) { const m = AI.migrateModel(s.gemini.model); if (m !== s.gemini.model) { s.gemini.model = m; migrated = true; } }
+    delete s.fallback;
     const lk = (window.S26_LOCAL && window.S26_LOCAL.geminiKey) || '';
     if (lk && !(s.gemini && s.gemini.key)) s.gemini = { ...s.gemini, key: lk };
-    return { ...d, ...s, gemini: { ...d.gemini, ...s.gemini }, openrouter: { ...d.openrouter, ...s.openrouter }, ollama: { ...d.ollama, ...s.ollama } };
+    const out = { ...d, ...s, gemini: { ...d.gemini, ...s.gemini }, openrouter: { ...d.openrouter, ...s.openrouter }, ollama: { ...d.ollama, ...s.ollama } };
+    if (migrated) { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(out)); } catch (e) { /* ignore */ } }
+    return out;
   };
   AI.settings = AI.load();
   AI.save = (s) => { AI.settings = s; localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); };
@@ -65,7 +75,7 @@
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: { temperature: s.temperature, maxOutputTokens: maxTokens || 32768 },
       };
-      if (json && s.jsonMode) body.generationConfig.responseMimeType = 'application/json';
+      if (json) body.generationConfig.responseMimeType = 'application/json';
       const res = await fetchWithTimeout(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': s.gemini.key }, body: JSON.stringify(body),
       }, s.timeoutSec, signal);
@@ -128,7 +138,6 @@
   };
 
   const RETRYABLE = /HTTP (429|500|502|503|504)/;
-  const GEMINI_ALTS = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
   const sleep = (ms, signal) => new Promise((res, rej) => {
     const t = setTimeout(res, ms);
     if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('Cancelled by user.')); });
@@ -150,16 +159,7 @@
       }
       throw last;
     };
-    try { return await attempt(s); } catch (e) {
-      if (s.provider === 'gemini' && /HTTP (404|429|500|502|503|504)/.test(e.message)) {
-        for (const alt of GEMINI_ALTS.filter((m) => m !== s.gemini.model)) {
-          note(`${s.gemini.model} unavailable. Trying ${alt}…`);
-          try { const r = await attempt({ ...s, gemini: { ...s.gemini, model: alt } }, 2); note(`Answered by ${alt}.`); AI.lastModelUsed = alt; return r; }
-          catch (e2) { if (/Cancelled/.test(e2.message)) throw e2; note(`${alt}: ${e2.message.slice(0, 90)}`); }
-        }
-      }
-      throw e;
-    }
+    return attempt(s); // errors surface to the caller; there is no silent model or offline fallback
   };
 
   // Tolerant JSON extraction (strips <think> blocks, code fences, trailing commas)
@@ -269,52 +269,58 @@ Rules for fields:
     const pn = state.nations[P];
     const eff = G.effective(P);
     const years = G.yearsPerTurn(state);
-    const relevant = new Set([P]);
-    // great powers, neighbours, bloc partners, mentioned, strongly felt relations, tension parties
-    ['USA', 'CHN', 'RUS', 'IND', 'DEU', 'GBR', 'FRA', 'JPN', 'TUR', 'SAU', 'IRN', 'ISR', 'BRA'].forEach((c) => relevant.add(c));
-    const pb = pn ? window.WORLD_GEOJSON.features.find((f) => f.properties.id === P)?.properties.bbox : null;
-    if (pb) {
-      window.WORLD_GEOJSON.features.forEach((f) => {
-        const b = f.properties.bbox;
-        if (f.properties.playable && b[0] <= pb[2] + 4 && b[2] >= pb[0] - 4 && b[1] <= pb[3] + 4 && b[3] >= pb[1] - 4) relevant.add(f.properties.id);
-      });
-    }
-    G.blocsOf(P).forEach((b) => { if (b.members.length <= 12) b.members.forEach((c) => relevant.add(c)); });
+    // Focused context: player, realm, neighbours, blocs, majors, crisis/chokepoint actors. Not the whole world.
+    const relevant = new Set();
+    const add = (c) => { if (c && state.nations[c] && c !== 'ATA') relevant.add(c); };
+    add(P);
+    G.realm(P).forEach(add);
+    ((state.crisis && !state.crisis.resolved && state.crisis.nations) || []).forEach(add);
+    S26.CHOKEPOINTS.forEach((c) => { const cs = state.chokepoints[c.id]; if (cs && cs.status !== 'open') { c.holders.forEach(add); (c.patrons || []).forEach(add); } });
+    state.tensions.slice(0, 5).forEach((t) => t.parties.forEach(add));
     const orderText = orders.map((o) => o.text.toLowerCase()).join(' ');
     Object.values(state.nations).forEach((n) => {
       if (!n.playable && n.owner === n.id) return;
-      if (n.name.length > 3 && orderText.includes(n.name.toLowerCase())) relevant.add(n.id);
-      if (Math.abs(n.rel) >= 70 && n.id !== P) relevant.add(n.id);
+      if (n.name.length > 3 && orderText.includes(n.name.toLowerCase())) add(n.id);
     });
-    state.tensions.slice(0, 8).forEach((t) => t.parties.forEach((c) => relevant.add(c)));
-    G.realm(P).forEach((c) => relevant.add(c));
+    const pb = window.WORLD_GEOJSON.features.find((f) => f.properties.id === P)?.properties.bbox;
+    if (pb) {
+      const cx = (pb[0] + pb[2]) / 2, cy = (pb[1] + pb[3]) / 2;
+      window.WORLD_GEOJSON.features.filter((f) => { const b = f.properties.bbox; return f.properties.playable && f.properties.id !== P && b[0] <= pb[2] + 3 && b[2] >= pb[0] - 3 && b[1] <= pb[3] + 3 && b[3] >= pb[1] - 3; })
+        .map((f) => ({ id: f.properties.id, d: Math.hypot((f.properties.bbox[0] + f.properties.bbox[2]) / 2 - cx, (f.properties.bbox[1] + f.properties.bbox[3]) / 2 - cy) }))
+        .sort((x, y) => x.d - y.d).slice(0, 8).forEach((x) => add(x.id));
+    }
+    G.blocsOf(P).forEach((b) => { if (b.members.length <= 14) b.members.slice(0, 10).forEach(add); });
+    Object.values(state.nations).forEach((n) => { if (n.id !== P && Math.abs(n.rel) >= 75 && (n.playable || n.owner !== n.id)) add(n.id); });
+    ['USA', 'CHN', 'RUS', 'DEU', 'FRA', 'GBR', 'IND', 'JPN', 'TUR', 'SAU', 'IRN', 'ISR', 'BRA'].forEach(add);
+    const keyList = [...relevant].slice(0, 34);
+    const keySet = new Set(keyList);
 
-    const detail = [...relevant].filter((c) => state.nations[c]).slice(0, 55).map((c) => {
+    const short = (x, n) => String(x || '').slice(0, n);
+    const detail = keyList.map((c) => {
       const n = state.nations[c];
-      const own = G.ownerOf(c) !== c ? ` [administered by ${G.ownerOf(c)}]` : '';
-      return `${c} ${n.name}${own} | ${n.hos}${n.hog ? ' / ' + n.hog : ''} | ${n.gov} | GDP $${n.gdp.toFixed(0)}bn (${n.growth}%/yr) | Mil ${Math.round(n.mil)} | Stab ${Math.round(n.stab)} | Rel→player ${Math.round(n.rel)} | Blocs: ${G.blocsOf(c).map((b) => b.short).join(',') || 'none'}`;
+      const own = G.ownerOf(c) !== c ? ` [admin by ${G.ownerOf(c)}]` : '';
+      const bl = G.blocsOf(c).map((b) => b.short).slice(0, 3).join(',');
+      return `${c} ${n.name}${own} | ${short(n.hos, 28)}${n.hog ? ' / ' + short(n.hog, 28) : ''} | ${short(n.gov, 26)} | $${n.gdp.toFixed(0)}bn ${n.growth}% | M${Math.round(n.mil)} S${Math.round(n.stab)} R${Math.round(n.rel)}${bl ? ' | ' + bl : ''}`;
     }).join('\n');
 
-    const allCodes = Object.values(state.nations)
-      .filter((n) => n.id !== 'ATA' && !relevant.has(n.id))
-      .map((n) => `${n.id}:${n.name}${G.ownerOf(n.id) !== n.id ? '>' + G.ownerOf(n.id) : ''}(s${Math.round(n.stab)},r${Math.round(n.rel)})`).join(' ');
-
-    const blocs = state.blocs.map((b) => `${b.id} "${b.name}" (${b.type}${b.custom ? ', formed in-game' : ''}): ${b.members.join(' ')}`).join('\n');
+    const blocs = state.blocs.filter((b) => b.custom || b.members.some((m) => m === P || keySet.has(m))).slice(0, 14)
+      .map((b) => `${b.id} "${b.name}" (${b.type}${b.custom ? ', in-game' : ''}): ${b.members.slice(0, 12).join(' ')}${b.members.length > 12 ? ' +' + (b.members.length - 12) : ''}`).join('\n');
     const unions = (state.unions || []).length
-      ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; combined GDP $${Math.round(u.combinedGDP)}bn, military ${Math.round(u.combinedMilitary)}${(u.pillars || []).length ? '; charter pillars: ' + u.pillars.join(', ') : ''}${u.motto ? '; motto "' + u.motto + '"' : ''}`).join('\n')
+      ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; GDP $${Math.round(u.combinedGDP)}bn, mil ${Math.round(u.combinedMilitary)}${(u.pillars || []).length ? '; pillars: ' + u.pillars.join(', ') : ''}${u.motto ? '; motto "' + u.motto + '"' : ''}`).join('\n')
       : '(none yet)';
     const pu = G.playerUnion(state);
     const FL = S26.FACTIONS;
     const fp = state.factions && state.factions[P];
+    const otherFac = Object.keys(state.factions || {}).filter((c) => c !== P && keySet.has(c)).slice(0, 6);
     const facBlock = fp
       ? `PLAYER'S DOMESTIC FACTIONS (approval %; two or more below 20 triggers a domestic crisis)\n${FL.map((f) => `- ${f.name} (${f.agenda}): ${Math.round(fp[f.id])}%`).join('\n')}`
-        + (Object.keys(state.factions).filter((c) => c !== P && relevant.has(c)).length ? `\nOTHER NATIONS' FACTIONS (security/business/traditional/urban)\n${Object.keys(state.factions).filter((c) => c !== P && relevant.has(c)).map((c) => `${c}: ${FL.map((f) => Math.round(state.factions[c][f.id])).join('/')}`).join('; ')}` : '')
+        + (otherFac.length ? `\nOTHER FACTIONS (security/business/traditional/urban): ${otherFac.map((c) => `${c} ${FL.map((f) => Math.round(state.factions[c][f.id])).join('/')}`).join('; ')}` : '')
       : '';
-    const ledger = G.ledgerBlock(state, [...relevant], 3400);
-    const chokeBlock = S26.CHOKEPOINTS.map((c) => { const s = state.chokepoints[c.id]; const a = S26.Choke.access(state, c); return `- ${c.id} ${c.name}: ${s.status} | holders ${c.holders.join(', ')}${(c.patrons || []).length ? ' (patron ' + c.patrons.join(', ') + ')' : ''} | ~${c.share}% of world trade | player access ${Math.round(a.score * 100)}%${s.note ? ' | ' + s.note : ''}`; }).join('\n');
-    const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
+    const ledger = G.ledgerBlock(state, [...keySet], 2200);
+    const chokeBlock = S26.CHOKEPOINTS.map((c) => { const s = state.chokepoints[c.id]; const a = S26.Choke.access(state, c); return `${c.id} ${c.name}: ${s.status} | holders ${c.holders.join(',')}${(c.patrons || []).length ? ' (patron ' + c.patrons.join(',') + ')' : ''} | ${c.share}% of trade | player access ${Math.round(a.score * 100)}%${s.note ? ' | ' + short(s.note, 120) : ''}`; }).join('\n');
+    const tensions = state.tensions.slice(0, 10).map((t) => `- ${t.title} [${t.parties.join(',')}] sev ${t.severity}, ${t.status || 'ongoing'}: ${short(t.desc, 150)}`).join('\n');
     const talks = [S26.Chat ? S26.Chat.promptBlock(state) : '', S26.Summit ? S26.Summit.promptBlock(state) : ''].filter(Boolean).join('\n');
-    const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
+    const history = state.chronicle.slice(-2).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 420)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 220) : ''}`).join('\n');
     const missed = state.crisis && !state.crisis.resolved ? `\nUNANSWERED CRISIS: "${state.crisis.title}" (${state.crisis.context.slice(0, 300)}) The player let it pass without a response; model the consequences of inaction.\n` : '';
     const ordersBlock = orders.length
       ? orders.map((o, i) => `${i + 1}. [${o.cat.toUpperCase()}${o.tag ? ' · ' + o.tag : ''}] ${o.text}${o.op === 'covert' ? ' (COVERT: real exposure risk)' : o.op === 'influence' ? ' (information & influence operation)' : ''}`).join('\n')
@@ -333,11 +339,10 @@ Blocs: ${G.blocsOf(P).map((b) => b.name).join(', ') || 'none'}
 PLAYER ORDERS THIS TURN
 ${ordersBlock}
 ${missed}
-KEY NATIONS (code name | leadership | government | economy | military | stability | relation to player [-100..100] | blocs)
+KEY NATIONS (code name | leadership | government | GDP growth/yr | M=military S=stability R=relation to player [-100..100] | blocs)
 ${detail}
 
-ALL OTHER NATIONS (code:name, >owner if administered, s=stability, r=relation to player)
-${allCodes}
+OTHER NATIONS: every other country exists and is stable unless events involve it. Use its ISO3 code (e.g. as an actor or in nationUpdates) only when it is genuinely affected.
 
 BLOCS & ALLIANCES
 ${blocs}
@@ -360,7 +365,7 @@ ${tensions}
 ${talks ? `PERSONAL DIPLOMATIC TALKS HELD BY THE PLAYER THIS TURN (private conversations with foreign figures; both governments know what was said. Honour real commitments and agreed terms, and weigh threats, promises and tone as signals that move relations. Words alone do not execute an action unless it is also a player order.)\n${talks}\n\n` : ''}RECENT HISTORY
 ${history || '(Campaign begins.)'}
 
-${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Remember: 2-3 autonomous world moves by other powers are mandatory. Respond with the JSON object only.`;
+${state.advisor ? 'LAST ADVISOR BRIEFING: ' + String(state.advisor).slice(0, 500) + '\n\n' : ''}Simulate the period now. Remember: 2-3 autonomous world moves by other powers are mandatory. Respond with the JSON object only.`;
   };
 
   // ---------- leader intelligence ----------

@@ -22,14 +22,12 @@
       try {
         AI.lastModelUsed = null;
         text = await AI.call(AI.SYSTEM, user, { signal: abortCtrl.signal, onNote: log });
-        if (AI.lastModelUsed) { engineLabel = 'Gemini · ' + AI.lastModelUsed; U.toast(`${s.gemini.model} was unavailable, so this turn was answered by ${AI.lastModelUsed}.`, '', 7000); }
         log(`Response received (${(text.length / 1000).toFixed(1)}k chars). Parsing…`);
         result = AI.parseJSON(text);
       } catch (e) {
         if (/Cancelled/.test(e.message)) throw e;
         const kind = text ? 'JSON parsing error' : 'API error';
         log(`${kind}: ${e.message}`);
-        U.toast(`${engineLabel} ${kind}: ${e.message}`, 'err');
         if (text) {
           // one repair attempt: ask the model to fix its own JSON
           log('Asking the model to repair its JSON output…');
@@ -37,15 +35,9 @@
             const fixed = await AI.call('You convert text into a single valid JSON object. Output JSON only.', 'Fix this into valid JSON matching the same structure. Output only the JSON object:\n\n' + text.slice(0, 30000), { signal: abortCtrl.signal, onNote: log });
             result = AI.parseJSON(fixed);
             log('JSON repaired.');
-          } catch (e2) { log('Repair failed: ' + e2.message); U.toast('JSON repair failed: ' + e2.message, 'err'); }
+          } catch (e2) { log('Repair failed: ' + e2.message); }
         }
-        if (!result) {
-          if (s.fallback) {
-            log('Falling back to offline simulator (enabled in Settings).');
-            U.toast(`${engineLabel} failed, so this turn used the offline simulator. Turn off the fallback in Settings to see errors instead.`, 'err');
-            result = E.offline(state, orders); engineLabel = 'Offline fallback';
-          } else throw e;
-        }
+        if (!result) { abortCtrl = null; const err = new Error(`${engineLabel} ${kind}: ${e.message}`); err.aiFailure = true; throw err; }
       }
     }
     log('Applying consequences to the world…');

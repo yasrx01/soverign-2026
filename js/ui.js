@@ -53,8 +53,10 @@
   UI.renderTopbar = () => {
     const st = G.state, P = st.playerCode, n = st.nations[P];
     const eff = G.effective(P);
-    $('#tb-date .val').textContent = `${G.dateLabel(st)} · T${st.turn}`;
-    $('#tb-player').innerHTML = `${U.flagHTML(n)}<div><div class="nm">${esc(n.name)}</div><div class="ld">${esc(st.meta.title)} ${esc(st.meta.leaderName)}</div></div>`;
+    $('#tb-date .val').textContent = `${G.clockLabel(st)} · T${st.turn}`;
+    const pu = G.playerUnion();
+    const uf = pu ? `<span class="tb-uflag" title="${esc(pu.name)}">${S26.Flags.svg(pu.flag, 33, 22)}</span>` : '';
+    $('#tb-player').innerHTML = `${pu && pu.stage === 'federation' ? '' : U.flagHTML(n)}${uf}<div><div class="nm">${esc(n.name)}</div><div class="ld">${esc(st.meta.title)} ${esc(st.meta.leaderName)}</div></div>`;
     const last = st.chronicle[st.chronicle.length - 1]?.playerDelta || {};
     const d = (v, digits = 0, money) => {
       if (!v || Math.abs(v) < (money ? 0.5 : 0.5)) return '';
@@ -83,13 +85,13 @@
     const bloc = tc ? (G.blocsOf(tc).find((b) => !G.blocsOf(st.playerCode).includes(b))?.name || '[bloc]') : '[bloc]';
     return tpl.text.replace(/\{target\}/g, target).replace(/\{bloc\}/g, bloc);
   };
-  UI.addOrder = (cat, text) => {
+  UI.addOrder = (cat, text, extra) => {
     const st = G.state;
     st.draftOrders = st.draftOrders || [];
     text = String(text || '').trim();
     if (!text) { U.toast('Write an order first.', 'err'); return false; }
     if (st.draftOrders.length >= MAX_ORDERS) { U.toast(`You can issue at most ${MAX_ORDERS} orders per turn.`, 'err'); return false; }
-    st.draftOrders.push({ id: U.uid(), cat, text: text.slice(0, 1200) });
+    st.draftOrders.push({ id: U.uid(), cat, text: text.slice(0, 1200), ...(extra || {}) });
     G.save();
     UI.renderCommand();
     return true;
@@ -105,7 +107,7 @@
     const advisor = st.advisor ? `<div class="section"><div class="advisor"><b>Chief of Staff Briefing</b>${esc(st.advisor)}</div></div>` : '';
     const gameOver = st.gameOver ? `<div class="section"><div class="advisor" style="border-color:var(--bad)"><b style="color:var(--bad)">Sovereignty Lost</b>Your nation is no longer independent. You may continue as a government-in-exile, undo the last turn, or start a new campaign.</div></div>` : '';
     $('#tab-command').innerHTML = `
-      ${gameOver}${advisor}
+      ${gameOver}${UI.crisisCard()}${advisor}
       <div class="section">
         <div class="section-title">Draft Executive Order</div>
         <div class="cat-tabs">${S26.ORDER_CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === UI.cat ? 'on' : ''}" title="${esc(c.name)}">${c.short}</button>`).join('')}</div>
@@ -120,7 +122,7 @@
       <div class="section">
         <div class="section-title"><span>Orders This Turn</span><span>${orders.length}/${MAX_ORDERS}</span></div>
         <div class="orders">${orders.length ? orders.map((o) => `
-          <div class="order" data-cat="${o.cat}"><span class="tag">${S26.ORDER_CATEGORIES.find((c) => c.id === o.cat)?.short || ''}</span><div class="tx">${esc(o.text)}</div><button class="rm" data-rm="${o.id}" title="Remove">×</button></div>`).join('')
+          <div class="order" data-cat="${o.cat}"><span class="tag">${S26.ORDER_CATEGORIES.find((c) => c.id === o.cat)?.short || ''}</span><div class="tx">${esc(o.text)}${o.cost ? `<span class="cost">−${o.cost} Influence${o.op === 'covert' ? ' · high risk' : ''}</span>` : ''}${o.tag && !o.cost ? `<span class="cost tagc">${esc(o.tag)}</span>` : ''}</div><button class="rm" data-rm="${o.id}" title="Remove">×</button></div>`).join('')
         : '<div class="empty">No orders queued. You can also end the turn without orders and hold course.</div>'}</div>
       </div>
       <div class="exec-bar"><button class="btn gold" id="btn-exec">Execute Turn → ${esc(nextDate)}</button></div>`;
@@ -133,7 +135,12 @@
     });
     $('#btn-add-order').onclick = () => { if (UI.addOrder(UI.cat, $('#order-text').value)) { $('#order-text').value = ''; } };
     $('#order-text').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btn-add-order').click(); };
-    $$('#tab-command [data-rm]').forEach((b) => b.onclick = () => { st.draftOrders = orders.filter((o) => o.id !== b.dataset.rm); G.save(); UI.renderCommand(); });
+    $$('#tab-command [data-rm]').forEach((b) => b.onclick = () => {
+      const gone = orders.find((o) => o.id === b.dataset.rm);
+      if (gone && gone.cost) { st.player.influence = Math.min(100, st.player.influence + gone.cost); U.toast(`Order removed. ${gone.cost} Influence refunded.`, 'ok'); UI.renderTopbar(); }
+      st.draftOrders = orders.filter((o) => o.id !== b.dataset.rm); G.save(); UI.renderCommand();
+    });
+    const oc = $('#btn-open-crisis'); if (oc) oc.onclick = () => UI.openCrisis(false);
     $('#btn-exec').onclick = UI.executeTurn;
   };
 
@@ -162,8 +169,14 @@
       G.state.draftOrders = [];
       G.save();
       busy.classList.remove('on');
+      await UI.rollCalendar(entry.clockFrom, entry.clockTo, entry.headlines);
       UI.renderAll();
+      const sn = G.state;
+      UI.queue = [];
+      if (sn.pendingCharter) { UI.queue.push(() => UI.openCharter(true)); sn.pendingCharter = null; G.save(); }
+      if (sn.crisis && !sn.crisis.resolved) UI.queue.push(() => UI.openCrisis(true));
       UI.showReport(entry);
+      UI.waitFor = 'modal-report';
     } catch (e) {
       busy.classList.remove('on');
       console.error(e);
@@ -267,6 +280,7 @@
         <div class="figure-list">${figs.list.slice(1).map((f) => `<button class="figure" data-chat="${f.id}"><span>${esc(f.name || f.role)}</span><small>${esc(f.name ? f.role : 'Minister / official')}</small></button>`).join('')}</div>
         ${owner !== id ? `<div class="muted small" style="margin-top:6px">${esc(n.name)} is administered by ${esc(st.nations[owner].name)}, so talks are held with its government.</div>` : ''}
       </div>` : '';
+    const ops = figs ? UI.opsSection(id, owner) : '';
     $('#tab-dossier').innerHTML = `
       <div class="dossier-head">${U.flagHTML(n)}<div><h3>${esc(n.name)}</h3><div class="formal">${esc(n.originalName ? 'formerly ' + n.originalName : (n.formal || n.subregion || ''))}</div><div>${badges.join('')}</div></div></div>
       <div class="kv">
@@ -284,6 +298,7 @@
       </div>
       ${realm.length > 1 ? `<div class="section"><div class="section-title">Realm &amp; Territories (${realm.length - 1})</div><div class="bloc-tags">${realm.filter((c) => c !== id).map((c) => `<span class="bloc-tag" style="cursor:pointer" data-goto="${c}">${esc(st.nations[c].name)}</span>`).join('')}</div></div>` : ''}
       ${talk}
+      ${ops}
       ${actions}
       <div class="section"><div class="section-title">Recent Events</div><ul class="events">${tens}${evs}</ul></div>`;
 
@@ -291,6 +306,7 @@
       const tpl = S26.TEMPLATES[+b.dataset.qa];
       if (UI.addOrder(tpl.cat, UI.fillTemplate(tpl))) { U.toast(`Order queued: ${tpl.label} → ${UI.targetName()}`, 'ok'); }
     });
+    if (figs) UI.bindOps(id, owner);
     $$('#tab-dossier [data-chat]').forEach((b) => b.onclick = () => S26.Chat.openWith(id, b.dataset.chat));
     $$('#tab-dossier [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
   };
@@ -330,7 +346,8 @@
       const memberRows = u.members.map((c) => `<div class="union-row" data-goto="${c}" style="cursor:pointer"><i style="background:${u.color}"></i><span>${esc(nm(c))}${c === u.leaderCountry ? ' <span class="rank-pill">leader</span>' : ''}</span><small>${Math.round((st.nations[c]?.gdp || 0) / total * 100)}% GDP</small></div>`).join('');
       const inviteTarget = UI.selected && !memberOwners.has(G.ownerOf(UI.selected)) && UI.targetName() ? UI.targetName() : 'Neighbor';
       $('#tab-union').innerHTML = `
-        <div class="union-head"><div class="union-swatch" style="background:${u.color}"></div><div><h3>${esc(u.name)}</h3><div class="muted small">Led by ${esc(nm(u.leaderCountry))}${u.founded ? ' · est. ' + esc(u.founded) : ''}</div></div></div>
+        <div class="union-head"><div class="union-flag">${S26.Flags.svg(u.flag, 72, 48)}</div><div><h3>${esc(u.name)}</h3>${u.motto ? `<div class="motto">“${esc(u.motto)}”</div>` : ''}<div class="muted small">Led by ${esc(nm(u.leaderCountry))}${u.founded ? ' · est. ' + esc(u.founded) : ''}</div></div></div>
+        <div class="section"><div class="bloc-tags">${(u.pillars || []).map((p) => `<span class="bloc-tag"><i style="background:${u.color}"></i>${esc(p)}</span>`).join('') || '<span class="muted small">No charter pillars chosen yet.</span>'}</div><button class="btn small" id="btn-edit-charter" style="margin-top:10px">Edit Flag &amp; Charter</button></div>
         <div class="stage-track">${stageHTML}</div>
         <div class="section"><div class="section-title"><span>Integration</span><span class="mono">${Math.round(u.integration)}%</span></div>
           <div class="integ"><i style="width:${U.clamp(u.integration, 0, 100)}%;background:${u.color}"></i><b style="left:${G.STAGE_MIN.confederation}%"></b><b style="left:${G.STAGE_MIN.federation}%"></b></div>
@@ -351,6 +368,7 @@
         <div class="section"><div class="section-title">Members (${u.members.length})</div>${memberRows}</div>
         ${others.length ? `<div class="section"><div class="section-title">Other Unions</div>${otherHTML}</div>` : ''}`;
     }
+    const ec = $('#btn-edit-charter'); if (ec) ec.onclick = () => UI.openCharter(false);
     $$('#tab-union [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
     $$('#tab-union [data-ua]').forEach((b) => b.onclick = () => {
       const k = b.dataset.ua;

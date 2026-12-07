@@ -184,5 +184,16 @@
     else { M.map.removeLayer(C.layer); C.closeCard(); }
   };
 
+  // World-tab summary
+  UI.chokeSection = () => {
+    const st = G.state;
+    return `<div class="section"><div class="section-title"><span>Chokepoints</span><button class="btn ghost small" id="btn-cp-map">Show on map</button></div>${C.list.map((cp) => {
+      const s = st.chokepoints[cp.id], a = C.access(st, cp);
+      return `<div class="cp-line"><i style="background:${C.STATUS[s.status].color}"></i><span>${esc(cp.name)}</span><small>${C.STATUS[s.status].label} · access ${Math.round(a.score * 100)}%</small></div>`;
+    }).join('')}</div>`;
+  };
+
+  document.addEventListener('click', (e) => { if (e.target && e.target.id === 'btn-cp-map') { const b = document.querySelector('#overlay-switch [data-o="chokepoints"]'); if (b) b.click(); } });
+
   S26.Choke = C;
 })();

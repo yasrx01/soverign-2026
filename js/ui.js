@@ -194,7 +194,7 @@
       if (!v || Math.abs(v) < 0.05) return '';
       return `<span class="delta ${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : '−'}${money ? U.money(Math.abs(v)) : Math.abs(v).toFixed(digits)} ${label}</span>`;
     };
-    const special = [...entry.terrEvents, ...entry.blocEvents, ...(entry.unionEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
+    const special = [...entry.terrEvents, ...entry.blocEvents, ...(entry.unionEvents || []), ...(entry.chokeEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
     $('#rep-body').innerHTML = `
       <div class="rep-grid">
         <div>
@@ -408,6 +408,7 @@
       <div class="section"><div class="section-title">Active Tensions</div>
         ${st.tensions.map((t) => `<div class="tension"><div class="th"><span>${esc(t.title)}</span><span class="sev" style="color:${U.stabColor(100 - t.severity)}">${t.severity}${t.status && t.status !== 'ongoing' ? ' · ' + esc(t.status) : ''}</span></div><div class="td">${esc(t.desc)}</div><div class="bar"><i style="width:${t.severity}%;background:${U.stabColor(100 - t.severity)}"></i></div></div>`).join('') || '<div class="empty">The world is at peace. Suspiciously.</div>'}
       </div>
+      ${UI.chokeSection()}
       ${UI.ledgerSection()}
       ${custom.length ? `<div class="section"><div class="section-title">New Unions &amp; Alliances</div>${custom.map(blocRow).join('')}</div>` : ''}
       <div class="section"><div class="section-title">Established Blocs</div>${st.blocs.filter((b) => !b.custom).map(blocRow).join('')}</div>
@@ -432,7 +433,7 @@
       const parts = [];
       if (f === 'all') {
         parts.push(`<div class="summary">${U.paragraphs(c.summary)}</div>`);
-        const special = [...(c.terrEvents || []), ...(c.blocEvents || []), ...(c.unionEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
+        const special = [...(c.terrEvents || []), ...(c.blocEvents || []), ...(c.unionEvents || []), ...(c.chokeEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
         const dup = /^(Territory →|Joined |Left |Alliance Formed|Union |.* Dissolved)/;
         const pd = (c.deltas || []).filter((d) => d.code === st.playerCode && d.dir !== 'event').map((d) => `<span class="delta ${d.dir}">${esc(d.label)}</span>`).join('');
         const others = (c.deltas || []).filter((d) => d.dir === 'event' && !dup.test(d.label)).slice(0, 6).map((d) => `<span class="delta event">${esc(st.nations[d.code]?.name || d.code)}: ${esc(d.label)}</span>`).join('');

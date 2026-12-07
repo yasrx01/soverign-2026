@@ -359,6 +359,8 @@
     })).filter((m) => m.actors.length && !(m.actors.length === 1 && m.actors[0] === P));
     worldMoves.forEach((m) => m.actors.forEach((c) => { if (c !== P) note(c, m.title); }));
 
+    const chokeFx = S26.Choke.applyTurn(state, { deltas, updates: arr(r.chokepointUpdates) });
+
     // 5. tensions
     const tens = arr(r.tensions).filter((t) => t && t.title).map((t) => ({
       title: txt(t.title, 80), parties: arr(t.parties).map((c) => G.resolveCode(c)).filter(Boolean),
@@ -396,10 +398,11 @@
       turn, dateLabel: periodLabel, engine: engineLabel,
       summary: txt(r.turnSummary || r.summary || 'The period passed without a detailed report.', 6000),
       orders: orders.map((o) => ({ cat: o.cat, text: o.text })),
-      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents, ledgerEvents, worldMoves, playerFactions: factionDelta,
+      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents, ledgerEvents, worldMoves, playerFactions: factionDelta, chokeEvents: chokeFx.changes, chokeFx: { inf: chokeFx.inf, gdp: chokeFx.gdp, shock: chokeFx.shock },
       playerDelta: { gdp: after.gdp - before.gdp, stab: after.stab - before.stab, mil: after.mil - before.mil, approval: after.approval - before.approval, influence: after.influence - before.influence },
     };
     state.chronicle.push(entry);
+    E.logTimeline(state, entry, clockFrom);
     if (state.chronicle.length > 80) state.chronicle = state.chronicle.slice(-80);
     state.advisor = txt(r.advisorBriefing || r.advisor, 1500);
 
@@ -414,12 +417,13 @@
     const lowF = pfNow ? S26.FACTIONS.filter((f) => pfNow[f.id] < 20).map((f) => f.id) : [];
     if (lowF.length >= 2 && !state.gameOver && state.turn - (state.lastDomesticTurn || 0) >= 2) {
       state.crisis = E.domesticCrisis(state, lowF);
+      E.logEvent(state, 'domestic', state.crisis.title);
       state.lastDomesticTurn = state.turn;
       state.lastCrisisTurn = state.turn;
     }
     if (!state.crisis && !state.gameOver && state.turn - (state.lastCrisisTurn || 0) >= 2) {
       const cr = E.sanitizeCrisis(state, r.crisis || r.nextCrisis);
-      if (cr) { state.crisis = cr; state.lastCrisisTurn = state.turn; }
+      if (cr) { state.crisis = cr; state.lastCrisisTurn = state.turn; E.logEvent(state, 'crisis', cr.title); }
     }
     return entry;
   };
@@ -555,6 +559,11 @@
         if (tg) nu(tg).stability -= 2;
       }
     });
+    out.chokepointUpdates = S26.Choke.offlineUpdates(state, orders);
+    if (!out.chokepointUpdates.length && Math.random() < 0.06) {
+      const cps = S26.CHOKEPOINTS.filter((c) => state.chokepoints[c.id].status === 'open');
+      if (cps.length) { const c = U.pick(cps); out.chokepointUpdates.push({ id: c.id, status: 'contested', note: 'Shipping incidents and naval posturing raise tensions.' }); }
+    }
     out.nationUpdates = Object.values(upd);
     out.tensions = state.tensions.map((t) => ({ ...t, severity: U.clamp(t.severity + Math.round(U.rand(-6, 6)), 5, 100) }));
     out.crisis = Math.random() < 0.45 ? E.offlineCrisis(state, nearby) : null;
@@ -564,6 +573,29 @@
     const low = pn.stab < 45 ? 'Domestic stability is fragile, so prioritize reforms before foreign adventures.' : state.player.approval < 40 ? 'Approval is sliding; a popular domestic win would help.' : 'Our position is solid; this is the moment to expand regional influence.';
     out.advisorBriefing = `(Offline simulator) ${low} Configure an AI model in Settings for richer, more realistic consequences.`;
     return out;
+  };
+
+  // ---------- campaign timeline (feeds the History archive) ----------
+  E.logEvent = function (state, kind, text, date) {
+    const T = state.timeline = state.timeline || [];
+    const d = date || state.clock || G.clockFromDate(state);
+    if (!text) return;
+    T.push({ turn: state.turn, date: d, year: +String(d).slice(0, 4), kind, text: String(text).slice(0, 200) });
+    if (T.length > 500) T.splice(0, T.length - 500);
+  };
+  E.logTimeline = function (state, entry, clockFrom) {
+    const add = (kind, text) => E.logEvent(state, kind, text, clockFrom);
+    entry.headlines.filter((h) => h.type === 'breaking' || h.type === 'military').slice(0, 2)
+      .forEach((h) => add(h.type === 'military' || /war|clash|strike|offensive|invasion|ceasefire|attack|coup/i.test(h.title) ? 'conflict' : 'event', h.title));
+    entry.terrEvents.forEach((t) => add('territory', t));
+    entry.blocEvents.forEach((t) => add('treaty', t));
+    (entry.unionEvents || []).forEach((t) => add('union', t));
+    (entry.ledgerEvents || []).forEach((t) => add('treaty', t));
+    (entry.chokeEvents || []).forEach((t) => add('chokepoint', t));
+    (entry.deltas || []).filter((d) => d.label === 'Leadership change').forEach((d) => { const n = state.nations[d.code]; if (n) add('regime', `${n.name}: new leadership (${n.hos})`); });
+    (entry.worldMoves || []).slice(0, 1).forEach((m) => add('move', m.title));
+    entry.outcomes.filter((o) => o.outcome === 'success' || o.outcome === 'backfired').slice(0, 2)
+      .forEach((o) => add('player', `${o.outcome === 'backfired' ? 'Backfired: ' : 'Succeeded: '}${o.order.slice(0, 110)}`));
   };
 
   // ---------- ledger sync for unions ----------

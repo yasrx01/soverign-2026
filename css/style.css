@@ -434,7 +434,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .tl-track b { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(211, 218, 230, .28); }
 .tl-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
 .tl-head { min-height: 54px; margin-top: 18px; font-size: 14px; display: flex; gap: 10px; align-items: baseline; justify-content: center; opacity: 0; }
-.tl-head.in { animation: tlin .45s ease-out forwards; }
+.tl-head.in { animation: tlin .3s ease-out forwards; }
 .tl-head .tl-title { color: var(--text); text-align: left; }
 @keyframes tlin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .tl-skip { font-size: 10.5px; color: var(--muted); margin-top: 8px; }

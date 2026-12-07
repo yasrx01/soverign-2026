@@ -21,7 +21,7 @@
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!ov || !(t1 > t0) || reduce) { resolve(); return; }
     const items = (heads || []).slice(0, 9);
-    const dur = Math.min(7500, 3000 + items.length * 450);
+    const dur = Math.min(10500, 3200 + items.length * 800);
     const turnNo = G.state.turn;
     const label = $('#tb-date .val');
     // month ticks along the track

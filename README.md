@@ -38,6 +38,11 @@ In any nation's Dossier, press **Speak with Leader** (or pick a minister) to ope
 - **Crises & summits:** now and then a crisis or emergency summit appears at the start of a turn, with three responses and a Message Involved Leaders shortcut. Pick "Decide later" to negotiate first; the card stays in the Command tab.
 - **Intelligence & Covert Ops:** in a foreign Dossier. Intel (10 Influence) fills the chat header with the leader's red lines, vulnerabilities and wants. Influence ops (15) and covert ops (25) are queued as orders; removing one refunds the Influence.
 
+## Factions, ledger and rival moves
+- **Domestic factions:** your nation and 13 major powers have four factions (Security, Business, Traditional, Urban) with approval ratings. Bars appear in the Command tab and Dossier. If two of yours fall below 20% a domestic crisis (protests, parliamentary revolt or coup attempt) forces a concession or crackdown; ignoring it costs stability.
+- **Ledger:** treaties, promises (including deals from leader chats), favors and grudges are saved in `worldLedger` and sent to both the turn prompt and every leader chat. They are listed in the World tab and under "Shared History" in a Dossier.
+- **Rival moves:** every turn 2-3 powers act on their own initiative (counter-alliances, rival deals, drills, backing coups). They appear in the report and the chronicle.
+
 ## Gemini models
 The default is `gemini-flash-latest`. If a model returns 503/429/404 the game retries, then answers from the next available model and says so in a toast. Google retires old model names for new accounts, so pick a current one in Settings if you see a 404.
 

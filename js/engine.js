@@ -532,9 +532,13 @@
     const swing = Object.values(state.nations).filter((n) => n.playable && n.id !== P && n.stab < 48 && n.gdp > 20).map((n) => n.id);
     const picked = [];
     while (picked.length < 2 && majors.length) picked.push(majors.splice(Math.floor(Math.random() * majors.length), 1)[0]);
+    const usedT = new Set();
     picked.forEach((a, i) => {
       const an = state.nations[a].name;
-      const roll = Math.random();
+      let roll = Math.random();
+      const typeOf = (x) => (x < 0.3 && swing.length ? 'c' : x < 0.6 ? 't' : (pu || state.player.influence > 55) ? 'a' : 'd');
+      for (let tries = 0; tries < 8 && usedT.has(typeOf(roll)); tries++) roll = Math.random();
+      usedT.add(typeOf(roll));
       if (roll < 0.3 && swing.length) {
         const c = U.pick(swing);
         nu(c).stability -= 5;

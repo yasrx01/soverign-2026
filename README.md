@@ -43,6 +43,11 @@ In any nation's Dossier, press **Speak with Leader** (or pick a minister) to ope
 - **Ledger:** treaties, promises (including deals from leader chats), favors and grudges are saved in `worldLedger` and sent to both the turn prompt and every leader chat. They are listed in the World tab and under "Shared History" in a Dossier.
 - **Rival moves:** every turn 2-3 powers act on their own initiative (counter-alliances, rival deals, drills, backing coups). They appear in the report and the chronicle.
 
+## Summits, chokepoints and history
+- **Summit room:** press Convene Regional Summit in the Union tab or a Dossier. Pick 2-4 leaders and an agenda. Each round the leaders answer you and each other, with a live Sign / Hesitant / Reject stance, until you call a vote. A treaty needs at least two signers; it goes into the ledger and your orders. One round costs one AI request.
+- **Chokepoints overlay:** the fourth map toggle shows Hormuz, Bab-el-Mandeb, Suez, Bosporus, Gibraltar, Malacca and Panama with an Open / Contested / Blockaded status. Being tied to the holding states gives small passive Influence and GDP bonuses; contested or blockaded straits cause global supply shocks. Click a marker for access and quick orders.
+- **History:** the top-bar History button opens yearly chapters built from the campaign timeline, and a Generate Full Historical Retrospective button that asks the AI for a Wikipedia-style article.
+
 ## Gemini models
 The default is `gemini-flash-latest`. If a model returns 503/429/404 the game retries, then answers from the next available model and says so in a toast. Google retires old model names for new accounts, so pick a current one in Settings if you see a 404.
 
@@ -60,7 +65,10 @@ js/engine.js        turn resolution, validation & clamping, offline simulator
 js/ui.js            top bar, dossier, command console, chronicle, modals
 js/chat.js          1-on-1 leader chat drawer and deal handoff
 js/flags.js         union flag SVG generator
-js/extras.js        calendar roll, charter designer, crises, intel and covert ops
+js/extras.js        calendar roll, charter designer, crises, intel and covert ops, factions, ledger views
+js/chokepoints.js   chokepoint data, status, bonuses and map overlay
+js/summit.js        multi-leader summit room
+js/history.js       yearly chapters and the AI retrospective
 vendor/leaflet/     Leaflet 1.9.4
 ```
 

@@ -608,3 +608,4 @@ body.left-open .cp-card { left: calc(50% + var(--lo) / 2 - var(--ro) / 2); }
 .wiki p { margin: 0 0 12px; }
 .wiki ul { margin: 0 0 12px; padding-left: 22px; }
 @media (max-width: 800px) { .hist-grid { grid-template-columns: 1fr; } #hist-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } }
+#layout, #mapwrap { overflow: clip; }

@@ -147,7 +147,7 @@ Write the encyclopedia article now.`;
     const st = G.state;
     if (!st) return;
     const years = H.years();
-    if (!H.cur) H.cur = 'y' + years[years.length - 1];
+    if (!H.cur) { const withData = years.filter((y) => H.chapter(y).hasData); H.cur = 'y' + (withData.length ? withData[withData.length - 1] : years[years.length - 1]); }
     $('#hist-nav').innerHTML = years.map((y) => `<button data-h="y${y}" class="${H.cur === 'y' + y ? 'on' : ''}"><b>${y}</b><small>${y === st.date.year ? 'in progress' : 'completed'}</small></button>`).join('')
       + `<button data-h="retro" class="${H.cur === 'retro' ? 'on' : ''}"><b>Retrospective</b><small>${st.retrospective ? 'written ' + esc(st.retrospective.date) : 'not yet written'}</small></button>`;
     $$('#hist-nav [data-h]').forEach((b) => b.onclick = () => { H.cur = b.dataset.h; H.render(); });

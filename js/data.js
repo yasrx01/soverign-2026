@@ -333,5 +333,13 @@ KOR PRK -70|JPN PRK -70|KOR JPN 20|ARM AZE -35|GRC TUR -15|CYP TUR -50|CYP CYN -
     { cat: 'domestic', label: 'Social Investment Package', text: 'Pass a social investment package expanding healthcare, housing and youth employment programs.' },
   ];
 
-  Object.assign(S26, { BASE, BLOCS, NON_TERRITORIAL, SPHERES, RELPAIRS, TENSIONS, TITLES, VISIONS, ORDER_CATEGORIES, TEMPLATES });
+  const FACTIONS = [
+    { id: 'sec', name: 'Security & Military Brass', short: 'Security', agenda: 'Defense budget, borders, deterrence', color: '#d9766f' },
+    { id: 'biz', name: 'Business & Financial Elites', short: 'Business', agenda: 'GDP growth, trade routes, low sanctions', color: '#d4a94e' },
+    { id: 'cul', name: 'Traditional & Cultural Base', short: 'Traditional', agenda: 'National sovereignty, identity, social stability', color: '#b79fd4' },
+    { id: 'urb', name: 'Urban & Reformist Public', short: 'Urban', agenda: 'Living standards, anti-corruption, civil stability', color: '#7cc4e8' },
+  ];
+  const FACTION_NATIONS = ['USA', 'CHN', 'RUS', 'IND', 'GBR', 'FRA', 'DEU', 'JPN', 'TUR', 'SAU', 'IRN', 'BRA', 'ISR', 'PAK'];
+
+  Object.assign(S26, { FACTIONS, FACTION_NATIONS, BASE, BLOCS, NON_TERRITORIAL, SPHERES, RELPAIRS, TENSIONS, TITLES, VISIONS, ORDER_CATEGORIES, TEMPLATES });
 })();

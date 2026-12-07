@@ -76,6 +76,9 @@
       unions: [],
       chats: {},
       intel: {},
+      factions: {},
+      worldLedger: [],
+      lastDomesticTurn: 0,
       crisis: null,
       pendingCharter: null,
       lastCrisisTurn: 0,
@@ -110,6 +113,7 @@
       if (n.owner !== n.id && state.nations[n.owner] && !S26.BASE[n.id]) n.hos = 'Administered by ' + state.nations[n.owner].name;
     });
     for (const code in state.nations) state.nations[code].rel = initialRelation(state, player, code);
+    G.initFactions(state, player);
     const pn = state.nations[player];
     state.player.approval = Math.round(U.clamp(pn.stab * 0.8 + 8, 25, 75));
     state.player.influence = Math.round(U.clamp(8 * Math.log10(pn.gdp + 1) + pn.mil * 0.35, 5, 95));
@@ -119,6 +123,62 @@
     if (pn.hog && /PM|Prime|Chancellor|Premier/.test(state.meta.title)) { pn.hog = pn.hos; pn.hos = S26.BASE[player]?.hos || pn.hos; }
     G.state = state;
     return state;
+  };
+
+  // ---------- domestic factions ----------
+  G.initFactions = (state, player) => {
+    state.factions = {};
+    const codes = [...new Set([player, ...S26.FACTION_NATIONS])].filter((c) => state.nations[c]);
+    codes.forEach((c) => {
+      const n = state.nations[c];
+      const auth = /one-party|authoritarian|military|absolute|theocra|junta/i.test(n.gov || '');
+      const trad = /monarch|theocra|islamic|emirate|sultan/i.test(n.gov || '');
+      const base = n.stab * 0.5;
+      const j = () => U.rand(-6, 6);
+      state.factions[c] = {
+        sec: Math.round(U.clamp(base + 28 + (auth ? 8 : 0) + (n.mil >= 60 ? 5 : 0) + j(), 15, 88)),
+        biz: Math.round(U.clamp(base + 28 + n.growth * 2 + j(), 15, 88)),
+        cul: Math.round(U.clamp(base + 30 + (trad ? 6 : 0) + j(), 15, 88)),
+        urb: Math.round(U.clamp(base + 26 - (auth ? 10 : 0) + j(), 15, 88)),
+      };
+    });
+  };
+
+  // ---------- world ledger: treaties, promises, favors, grudges ----------
+  G.LEDGER_KINDS = ['treaty', 'promise', 'grudge', 'favor'];
+  G.addLedger = (state, e) => {
+    const L = state.worldLedger = state.worldLedger || [];
+    const parties = [...new Set((e.parties || []).filter((c) => state.nations[c]))].slice(0, 8);
+    const title = String(e.title || '').slice(0, 100);
+    if (!title || !parties.length) return null;
+    if (L.some((x) => x.kind === e.kind && x.title.toLowerCase() === title.toLowerCase() && x.status === 'active')) return null;
+    const entry = {
+      id: 'L' + U.uid().slice(0, 5), kind: G.LEDGER_KINDS.includes(e.kind) ? e.kind : 'treaty', type: String(e.type || '').slice(0, 40),
+      parties, title, desc: String(e.desc || '').slice(0, 240), turn: state.turn, date: G.dateLabel(state), status: e.status || 'active',
+      severity: U.clamp(Math.round(U.num(e.severity, 3)), 1, 5), ref: e.ref || null,
+    };
+    L.push(entry);
+    if (L.length > 70) {
+      const drop = L.findIndex((x) => x.status !== 'active');
+      L.splice(drop >= 0 ? drop : 0, 1);
+    }
+    return entry;
+  };
+  G.ledgerInvolving = (state, code) => (state.worldLedger || []).filter((x) => x.parties.includes(code));
+  // compact text for prompts; focus = nation codes to prioritise
+  G.ledgerBlock = (state, focus = [], maxChars = 3600) => {
+    const L = (state.worldLedger || []).slice();
+    if (!L.length) return '';
+    const score = (x) => (x.status === 'active' ? 2 : 0) + (x.parties.some((c) => focus.includes(c)) ? 3 : 0) + (x.kind === 'grudge' ? 1.5 : 0) + x.turn / 1000;
+    L.sort((a, b) => score(b) - score(a));
+    const names = (cs) => cs.map((c) => state.nations[c]?.name || c).join(', ');
+    let out = '';
+    for (const x of L) {
+      const line = `- [${x.id}] ${x.kind.toUpperCase()}${x.type ? ' / ' + x.type : ''} (${x.status}) ${x.date}, turn ${x.turn}: ${x.title} | ${names(x.parties)}${x.desc ? ' | ' + x.desc : ''}\n`;
+      if (out.length + line.length > maxChars) break;
+      out += line;
+    }
+    return out.trimEnd();
   };
 
   // ---------- unions ----------
@@ -154,7 +214,7 @@
       u.combinedMilitary = U.clamp(leadMil + 0.5 * eff.filter((x) => x.o !== lead).reduce((a, x) => a + x.e.mil, 0), 0, 100);
     });
   };
-  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; s.intel = s.intel && typeof s.intel === 'object' ? s.intel : {}; if (!s.clock) s.clock = G.clockFromDate(s); if (s.crisis === undefined) s.crisis = null; G.refreshUnions(s); } return s; };
+  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; s.intel = s.intel && typeof s.intel === 'object' ? s.intel : {}; s.worldLedger = Array.isArray(s.worldLedger) ? s.worldLedger : []; if (!s.factions || typeof s.factions !== 'object') { s.factions = {}; G.initFactions(s, s.playerCode); } if (!s.clock) s.clock = G.clockFromDate(s); if (s.crisis === undefined) s.crisis = null; G.refreshUnions(s); } return s; };
 
   // ---------- derived ----------
   function blocIds(state, code) { return state.blocs.filter((b) => b.members.includes(code)).map((b) => b.id); }

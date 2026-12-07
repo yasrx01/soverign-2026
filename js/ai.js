@@ -1,0 +1,289 @@
+/* AI turn engine: provider adapters (Gemini, OpenRouter, Ollama), prompt construction, JSON parsing */
+(function () {
+  const U = S26.U, G = S26.G;
+  const SETTINGS_KEY = 's26.settings';
+  const AI = {};
+
+  AI.defaults = {
+    provider: 'gemini',
+    gemini: { key: '', model: 'gemini-2.5-flash' },
+    openrouter: { key: '', model: 'deepseek/deepseek-r1:free' },
+    ollama: { endpoint: 'http://localhost:11434', model: 'qwen2.5:14b' },
+    temperature: 0.8,
+    timeoutSec: 240,
+    jsonMode: true,
+    fallback: false,
+  };
+  AI.load = () => {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { s = {}; }
+    const d = AI.defaults;
+    return { ...d, ...s, gemini: { ...d.gemini, ...s.gemini }, openrouter: { ...d.openrouter, ...s.openrouter }, ollama: { ...d.ollama, ...s.ollama } };
+  };
+  AI.settings = AI.load();
+  AI.save = (s) => { AI.settings = s; localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); };
+  AI.label = (s = AI.settings) => {
+    if (s.provider === 'offline') return 'Offline simulator';
+    const m = s[s.provider]?.model || '?';
+    return { gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'Ollama' }[s.provider] + ' · ' + m;
+  };
+  AI.isConfigured = (s = AI.settings) => {
+    if (s.provider === 'offline') return true;
+    if (s.provider === 'ollama') return !!(s.ollama.endpoint && s.ollama.model);
+    return !!(s[s.provider].key && s[s.provider].model);
+  };
+
+  // ---------- transport ----------
+  async function fetchWithTimeout(url, opts, timeoutSec, signal) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutSec * 1000);
+    if (signal) signal.addEventListener('abort', () => ctrl.abort(new Error('cancelled')));
+    try {
+      return await fetch(url, { ...opts, signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) throw new Error(ctrl.signal.reason?.message === 'cancelled' ? 'Cancelled by user.' : `Request timed out after ${timeoutSec}s.`);
+      throw new Error('Network error: ' + e.message + ' (check the endpoint, your connection, or CORS settings).');
+    } finally { clearTimeout(t); }
+  }
+  async function readError(res) {
+    let body = '';
+    try { body = await res.text(); } catch (e) { /* ignore */ }
+    let msg = body;
+    try { const j = JSON.parse(body); msg = j.error?.message || j.error?.metadata?.raw || j.message || j.error || body; } catch (e) { /* raw */ }
+    if (typeof msg === 'object') msg = JSON.stringify(msg);
+    return `HTTP ${res.status}: ${String(msg).slice(0, 400)}`;
+  }
+
+  const providers = {
+    async gemini(s, system, user, { json, signal, maxTokens }) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.gemini.model)}:generateContent`;
+      const body = {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig: { temperature: s.temperature, maxOutputTokens: maxTokens || 16384 },
+      };
+      if (json && s.jsonMode) body.generationConfig.responseMimeType = 'application/json';
+      const res = await fetchWithTimeout(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': s.gemini.key }, body: JSON.stringify(body),
+      }, s.timeoutSec, signal);
+      if (!res.ok) throw new Error(await readError(res));
+      const data = await res.json();
+      const cand = data.candidates?.[0];
+      const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+      if (!text) throw new Error('Gemini returned no text' + (cand?.finishReason ? ` (finishReason: ${cand.finishReason})` : '') + (data.promptFeedback?.blockReason ? ` (blocked: ${data.promptFeedback.blockReason})` : ''));
+      return text;
+    },
+
+    async openrouter(s, system, user, { json, signal, maxTokens }) {
+      const send = async (useJson) => {
+        const body = {
+          model: s.openrouter.model,
+          messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+          temperature: s.temperature,
+          max_tokens: maxTokens || 12000,
+        };
+        if (useJson) body.response_format = { type: 'json_object' };
+        return fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + s.openrouter.key,
+            'HTTP-Referer': location.origin && location.origin !== 'null' ? location.origin : 'http://localhost',
+            'X-Title': 'SOVEREIGN 2026',
+          },
+          body: JSON.stringify(body),
+        }, s.timeoutSec, signal);
+      };
+      let res = await send(json && s.jsonMode);
+      if (!res.ok && res.status === 400 && json && s.jsonMode) res = await send(false); // model may not support response_format
+      if (!res.ok) throw new Error(await readError(res));
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+      const text = data.choices?.[0]?.message?.content;
+      if (!text) throw new Error('OpenRouter returned an empty message (the free model may be overloaded, so try again or switch models).');
+      return text;
+    },
+
+    async ollama(s, system, user, { json, signal }) {
+      const base = s.ollama.endpoint.replace(/\/+$/, '');
+      const body = {
+        model: s.ollama.model,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        stream: false,
+        options: { temperature: s.temperature, num_ctx: 16384 },
+      };
+      if (json && s.jsonMode) body.format = 'json';
+      const res = await fetchWithTimeout(base + '/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }, s.timeoutSec, signal);
+      if (!res.ok) throw new Error(await readError(res));
+      const data = await res.json();
+      const text = data.message?.content;
+      if (!text) throw new Error('Ollama returned no content.');
+      return text;
+    },
+  };
+
+  AI.call = async (system, user, opts = {}, s = AI.settings) => {
+    const fn = providers[s.provider];
+    if (!fn) throw new Error('No AI provider selected.');
+    return fn(s, system, user, { json: true, ...opts });
+  };
+
+  // Tolerant JSON extraction (strips <think> blocks, code fences, trailing commas)
+  AI.parseJSON = (text) => {
+    let t = String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) t = fence[1].trim();
+    const start = t.indexOf('{');
+    if (start < 0) throw new Error('The model reply contained no JSON object.');
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let i = start; i < t.length; i++) {
+      const c = t[i];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') { depth--; if (depth === 0) { end = i; break; } }
+    }
+    let body = end > 0 ? t.slice(start, end + 1) : t.slice(start);
+    try { return JSON.parse(body); } catch (e) {
+      body = body.replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '"');
+      if (end < 0) { // truncated output: try to close brackets
+        const stack = [];
+        let s2 = false, e2 = false;
+        for (const c of body) {
+          if (s2) { if (e2) e2 = false; else if (c === '\\') e2 = true; else if (c === '"') s2 = false; continue; }
+          if (c === '"') s2 = true; else if (c === '{' || c === '[') stack.push(c); else if (c === '}' || c === ']') stack.pop();
+        }
+        if (s2) body += '"';
+        body = body.replace(/,\s*$/, '');
+        while (stack.length) body += stack.pop() === '{' ? '}' : ']';
+      }
+      return JSON.parse(body);
+    }
+  };
+
+  AI.test = async (s) => {
+    if (s.provider === 'offline') return 'Offline simulator ready (no network needed).';
+    const t0 = performance.now();
+    const text = await AI.call('You are a connectivity probe. Reply only with JSON.', 'Return exactly this JSON object: {"status":"ok","message":"<one short sentence greeting a head of state>"}', { maxTokens: 2048 }, { ...s, timeoutSec: Math.min(s.timeoutSec, 90) });
+    const j = AI.parseJSON(text);
+    const ms = Math.round(performance.now() - t0);
+    return `Connected in ${(ms / 1000).toFixed(1)}s. JSON OK. Model says: "${String(j.message || j.status || '').slice(0, 120)}"`;
+  };
+
+  // ---------- prompt ----------
+  AI.SYSTEM = `You are the simulation engine and game master of SOVEREIGN 2026, a serious, realistic geopolitical grand strategy simulation set in the real world starting January 2026.
+
+Your job each turn: take the current world state and the player's executive orders, then simulate what realistically happens during the elapsed period, worldwide.
+
+PRINCIPLES
+- Realism first. Model real interests, capabilities, constraints and personalities of 2026 governments. Ambitious orders face friction: bureaucratic delay, legislative resistance, budget limits, public opinion, foreign counter-moves. Do NOT rubber-stamp the player's wishes. Unrealistic orders (e.g. instant annexation of a strong state, a small state dictating to superpowers) should fail, partially succeed, or backfire, and you must explain why.
+- Second-order effects. Neighbours, rival great powers, blocs, markets and domestic factions (military, opposition, business, religious groups, separatists, unions) react. Possible reactions: sanctions, counter-alliances, arms races, coups, protests, trade booms, capital flight, proxy conflicts, refugee flows, elections, voluntary unification referendums.
+- Scale matters. Effects should be proportional to the power of the actors. A quarterly turn is 3 months: changes are incremental. A yearly turn allows larger shifts.
+- The world moves on its own. Include 3-6 significant developments not caused by the player (elections, conflicts escalating or cooling, economic shocks, leadership changes, disasters, summits), consistent with ongoing tensions.
+- Unions and territory. Voluntary mergers, confederations or annexations happen only when realistically justified (e.g. after referendums, negotiated treaties, or decisive military outcomes). Report them via territorialChanges / blocUpdates so the map updates.
+- Use ONLY ISO3 codes from the provided nation list. Never invent codes.
+
+MAGNITUDE GUIDE (per turn, deltas not absolute values)
+- stability: typically -8..+8, crises up to -25.
+- gdpPct: percent change of GDP on top of baseline growth, typically -3..+3, crises up to -15.
+- military: index points, typically -5..+5.
+- relation (toward the player): typically -20..+20, dramatic events up to ±40.
+- player.approval / player.influence: typically -10..+10.
+
+OUTPUT: Respond with ONE valid JSON object only. No markdown, no commentary outside JSON. Schema:
+{
+  "turnSummary": "2-4 short paragraphs narrating the period from the perspective of a world historian, separated by \\n",
+  "orderOutcomes": [ { "order": "short restatement of the player's order", "category": "diplomacy|economy|military|intel|domestic", "outcome": "success|partial|failed|backfired", "explanation": "1-2 sentences on why, naming who resisted or helped" } ],
+  "headlines": [ { "type": "breaking|cable|economy|military|domestic|world", "title": "news headline", "body": "1-2 sentences", "nations": ["ISO3"] } ],
+  "player": { "stability": 0, "gdpPct": 0, "military": 0, "approval": 0, "influence": 0 },
+  "nationUpdates": [ { "code": "ISO3", "stability": 0, "gdpPct": 0, "military": 0, "relation": 0, "headOfState": null, "headOfGovernment": null, "government": null, "event": "short dossier note of what happened to this nation" } ],
+  "blocUpdates": [ { "action": "create|join|leave|dissolve", "id": "SHORT_ID", "name": "Full name", "type": "military alliance|economic union|confederation|customs union|forum", "members": ["ISO3"], "description": "1 sentence" } ],
+  "territorialChanges": [ { "type": "annex|cede|independence|merge", "codes": ["ISO3"], "to": "ISO3", "newName": "name of unified state (merge only)", "description": "1 sentence" } ],
+  "tensions": [ { "title": "existing or new tension", "parties": ["ISO3"], "severity": 0, "status": "new|escalating|ongoing|de-escalating|resolved", "desc": "1 sentence" } ],
+  "advisorBriefing": "One paragraph from the player's chief of staff: warnings, opportunities and suggested priorities for next turn."
+}
+Rules for fields:
+- orderOutcomes: exactly one entry per player order (if no orders, an empty array).
+- headlines: 5-9 items; include at least 2 of type "cable" (confidential diplomatic cables written as terse intelligence prose, e.g. "FROM: EMBASSY ANKARA — ...").
+- nationUpdates: 4-15 nations meaningfully affected. Omit fields that don't change, or use 0/null. "relation" is the change in that nation's attitude toward the player.
+- blocUpdates: for "join"/"leave", members = the joining/leaving nations and id = existing bloc id. For "create", give a new short id and all founding members. Empty array if nothing changes.
+- territorialChanges: "annex"/"cede": codes are transferred to "to". "independence": codes become sovereign again. "merge": codes unify into one state; first code (or the player's code if included) becomes the core and newName is the unified state's name. Empty array if nothing changes.
+- tensions: return the FULL updated list of the most important (max 12) world tensions, with resolved ones omitted.`;
+
+  AI.buildUser = (state, orders) => {
+    const P = state.playerCode;
+    const pn = state.nations[P];
+    const eff = G.effective(P);
+    const years = G.yearsPerTurn(state);
+    const relevant = new Set([P]);
+    // great powers, neighbours, bloc partners, mentioned, strongly felt relations, tension parties
+    ['USA', 'CHN', 'RUS', 'IND', 'DEU', 'GBR', 'FRA', 'JPN', 'TUR', 'SAU', 'IRN', 'ISR', 'BRA'].forEach((c) => relevant.add(c));
+    const pb = pn ? window.WORLD_GEOJSON.features.find((f) => f.properties.id === P)?.properties.bbox : null;
+    if (pb) {
+      window.WORLD_GEOJSON.features.forEach((f) => {
+        const b = f.properties.bbox;
+        if (f.properties.playable && b[0] <= pb[2] + 4 && b[2] >= pb[0] - 4 && b[1] <= pb[3] + 4 && b[3] >= pb[1] - 4) relevant.add(f.properties.id);
+      });
+    }
+    G.blocsOf(P).forEach((b) => { if (b.members.length <= 12) b.members.forEach((c) => relevant.add(c)); });
+    const orderText = orders.map((o) => o.text.toLowerCase()).join(' ');
+    Object.values(state.nations).forEach((n) => {
+      if (!n.playable && n.owner === n.id) return;
+      if (n.name.length > 3 && orderText.includes(n.name.toLowerCase())) relevant.add(n.id);
+      if (Math.abs(n.rel) >= 70 && n.id !== P) relevant.add(n.id);
+    });
+    state.tensions.slice(0, 8).forEach((t) => t.parties.forEach((c) => relevant.add(c)));
+    G.realm(P).forEach((c) => relevant.add(c));
+
+    const detail = [...relevant].filter((c) => state.nations[c]).slice(0, 55).map((c) => {
+      const n = state.nations[c];
+      const own = G.ownerOf(c) !== c ? ` [administered by ${G.ownerOf(c)}]` : '';
+      return `${c} ${n.name}${own} | ${n.hos}${n.hog ? ' / ' + n.hog : ''} | ${n.gov} | GDP $${n.gdp.toFixed(0)}bn (${n.growth}%/yr) | Mil ${Math.round(n.mil)} | Stab ${Math.round(n.stab)} | Rel→player ${Math.round(n.rel)} | Blocs: ${G.blocsOf(c).map((b) => b.short).join(',') || 'none'}`;
+    }).join('\n');
+
+    const allCodes = Object.values(state.nations)
+      .filter((n) => n.id !== 'ATA' && !relevant.has(n.id))
+      .map((n) => `${n.id}:${n.name}${G.ownerOf(n.id) !== n.id ? '>' + G.ownerOf(n.id) : ''}(s${Math.round(n.stab)},r${Math.round(n.rel)})`).join(' ');
+
+    const blocs = state.blocs.map((b) => `${b.id} "${b.name}" (${b.type}${b.custom ? ', formed in-game' : ''}): ${b.members.join(' ')}`).join('\n');
+    const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
+    const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
+    const ordersBlock = orders.length
+      ? orders.map((o, i) => `${i + 1}. [${o.cat.toUpperCase()}] ${o.text}`).join('\n')
+      : '(No new orders: the government holds course and manages ongoing affairs.)';
+
+    return `CURRENT DATE: ${G.longDate(state)} (turn ${state.turn}). THIS TURN SIMULATES ${years === 1 ? 'ONE YEAR' : 'THREE MONTHS'}.
+
+PLAYER
+Nation: ${P} ${pn.name}
+Leader: ${state.meta.title} ${state.meta.leaderName}
+Administration vision: ${state.meta.vision || 'unspecified'}
+Stats: GDP $${eff.gdp.toFixed(0)}bn (${pn.growth}%/yr base growth), Military index ${Math.round(eff.mil)}/100, Stability ${Math.round(pn.stab)}/100, Approval ${Math.round(state.player.approval)}/100, Global influence ${Math.round(state.player.influence)}/100
+Realm: ${G.realm(P).map((c) => state.nations[c].name).join(', ')}
+Blocs: ${G.blocsOf(P).map((b) => b.name).join(', ') || 'none'}
+
+PLAYER ORDERS THIS TURN
+${ordersBlock}
+
+KEY NATIONS (code name | leadership | government | economy | military | stability | relation to player [-100..100] | blocs)
+${detail}
+
+ALL OTHER NATIONS (code:name, >owner if administered, s=stability, r=relation to player)
+${allCodes}
+
+BLOCS & ALLIANCES
+${blocs}
+
+ACTIVE TENSIONS
+${tensions}
+
+RECENT HISTORY
+${history || '(Campaign begins.)'}
+
+${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Respond with the JSON object only.`;
+  };
+
+  S26.AI = AI;
+})();

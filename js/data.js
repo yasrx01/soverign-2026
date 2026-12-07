@@ -341,5 +341,16 @@ KOR PRK -70|JPN PRK -70|KOR JPN 20|ARM AZE -35|GRC TUR -15|CYP TUR -50|CYP CYN -
   ];
   const FACTION_NATIONS = ['USA', 'CHN', 'RUS', 'IND', 'GBR', 'FRA', 'DEU', 'JPN', 'TUR', 'SAU', 'IRN', 'BRA', 'ISR', 'PAK'];
 
-  Object.assign(S26, { FACTIONS, FACTION_NATIONS, BASE, BLOCS, NON_TERRITORIAL, SPHERES, RELPAIRS, TENSIONS, TITLES, VISIONS, ORDER_CATEGORIES, TEMPLATES });
+  // holders = states that control the shoreline; patrons = outside powers with strong naval influence; share = approx % of world trade
+  const CHOKEPOINTS = [
+    { id: 'hormuz', short: 'Hormuz', name: 'Strait of Hormuz', lat: 26.55, lng: 56.4, holders: ['IRN', 'OMN', 'ARE'], patrons: ['USA'], share: 21, between: 'Persian Gulf ↔ Gulf of Oman', note: 'Roughly a fifth of the world\'s oil passes here.', start: 'contested' },
+    { id: 'babel', short: 'Bab-el-Mandeb', name: 'Bab-el-Mandeb', lat: 12.6, lng: 43.35, holders: ['YEM', 'DJI', 'ERI'], patrons: ['USA'], share: 12, between: 'Red Sea ↔ Gulf of Aden', note: 'Gateway to the Red Sea and Suez; shipping is harassed.', start: 'contested' },
+    { id: 'suez', short: 'Suez', name: 'Suez Canal', lat: 30.45, lng: 32.35, holders: ['EGY'], patrons: [], share: 12, between: 'Red Sea ↔ Mediterranean', note: 'The shortest sea route between Asia and Europe.' },
+    { id: 'bosporus', short: 'Bosporus', name: 'Turkish Straits (Bosporus)', lat: 41.12, lng: 29.07, holders: ['TUR'], patrons: [], share: 3, between: 'Black Sea ↔ Mediterranean', note: 'Controls grain, oil and Black Sea naval access under the Montreux Convention.' },
+    { id: 'gibraltar', short: 'Gibraltar', name: 'Strait of Gibraltar', lat: 35.97, lng: -5.6, holders: ['ESP', 'MAR', 'GBR'], patrons: [], share: 5, between: 'Atlantic ↔ Mediterranean', note: 'The western door of the Mediterranean.' },
+    { id: 'malacca', short: 'Malacca', name: 'Strait of Malacca', lat: 2.6, lng: 101.3, holders: ['MYS', 'SGP', 'IDN'], patrons: ['USA'], share: 25, between: 'Indian Ocean ↔ South China Sea', note: 'The busiest route between the Middle East and East Asia.' },
+    { id: 'panama', short: 'Panama', name: 'Panama Canal', lat: 9.08, lng: -79.68, holders: ['PAN'], patrons: ['USA'], share: 5, between: 'Atlantic ↔ Pacific', note: 'Shortcut for US east-coast and Asian trade.' },
+  ];
+
+  Object.assign(S26, { CHOKEPOINTS, FACTIONS, FACTION_NATIONS, BASE, BLOCS, NON_TERRITORIAL, SPHERES, RELPAIRS, TENSIONS, TITLES, VISIONS, ORDER_CATEGORIES, TEMPLATES });
 })();

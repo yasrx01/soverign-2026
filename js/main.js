@@ -10,6 +10,7 @@
     UI.initPanels();
     UI.renderAIPill();
     M.init();
+    S26.Choke.initMap();
     if (G.loadSave()) {
       UI.selected = G.state.playerCode;
       UI.renderAll();

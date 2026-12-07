@@ -21,6 +21,7 @@
     <div class="tb-spacer"></div>
     <div class="tb-actions">
       <span class="ai-pill" id="ai-pill" title="Active AI engine">AI: —</span>
+      <button class="btn ghost" id="btn-history" title="Campaign history and retrospective">History</button>
       <button class="btn ghost" id="btn-undo" title="Revert to the state before the last turn">Undo Turn</button>
       <button class="btn ghost" id="btn-export" title="Export campaign as .json">Export</button>
       <button class="btn ghost" id="btn-import" title="Import campaign .json">Import</button>
@@ -40,9 +41,11 @@
         <button data-o="sovereignty" class="on">Sovereignty &amp; Blocs</button>
         <button data-o="stability">Stability</button>
         <button data-o="relations">Relations</button>
+        <button data-o="chokepoints">Chokepoints</button>
       </div>
       <div class="map-legend" id="legend"></div>
       <div class="map-hover" id="hovercard"></div>
+      <div class="cp-card" id="cp-card"></div>
     </section>
 
     <!-- Floating chronicle -->
@@ -76,6 +79,7 @@
     </aside>
     <!-- Diplomatic chat drawer -->
     <aside id="chat-drawer" aria-label="Diplomatic chat"></aside>
+    <aside id="summit-drawer" aria-label="Regional summit"></aside>
   </main>
 
   <footer id="ticker">
@@ -252,6 +256,27 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="modal-summit">
+    <div class="modal wide">
+      <div class="modal-head">
+        <div><div class="eyebrow">Multi-leader diplomacy</div><h2>Convene Regional Summit</h2><div class="muted small" style="margin-top:4px">Invite 2 to 4 leaders into one room and choose an agenda.</div></div>
+        <button class="btn icon close" data-close>&times;</button>
+      </div>
+      <div class="modal-body" id="summit-setup"></div>
+      <div class="modal-foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="summit-start" disabled>Open the Summit</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal-history">
+    <div class="modal wide hist-modal">
+      <div class="modal-head">
+        <div><div class="eyebrow">Living history</div><h2>Campaign Archive</h2></div>
+        <button class="btn icon close" data-close>&times;</button>
+      </div>
+      <div class="hist-grid"><nav id="hist-nav"></nav><article id="hist-body"></article></div>
+    </div>
+  </div>
+
   <div id="timelapse"></div>
 
   <div class="busy" id="busy">
@@ -279,6 +304,9 @@
   <script src="js/ui.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/extras.js"></script>
+  <script src="js/chokepoints.js"></script>
+  <script src="js/summit.js"></script>
+  <script src="js/history.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

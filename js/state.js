@@ -78,6 +78,11 @@
       intel: {},
       factions: {},
       worldLedger: [],
+      chokepoints: {},
+      timeline: [],
+      summit: null,
+      summits: [],
+      retrospective: null,
       lastDomesticTurn: 0,
       crisis: null,
       pendingCharter: null,
@@ -114,6 +119,7 @@
     });
     for (const code in state.nations) state.nations[code].rel = initialRelation(state, player, code);
     G.initFactions(state, player);
+    S26.Choke.init(state);
     const pn = state.nations[player];
     state.player.approval = Math.round(U.clamp(pn.stab * 0.8 + 8, 25, 75));
     state.player.influence = Math.round(U.clamp(8 * Math.log10(pn.gdp + 1) + pn.mil * 0.35, 5, 95));
@@ -121,6 +127,7 @@
     pn.events.push({ turn: 1, date: G.dateLabel(state), text: `${state.meta.title} ${state.meta.leaderName} assumes command${prev && !prev.includes(state.meta.leaderName) ? ' (the incumbent at scenario start was ' + prev + ')' : ''}.` });
     pn.hos = state.meta.title + ' ' + state.meta.leaderName;
     if (pn.hog && /PM|Prime|Chancellor|Premier/.test(state.meta.title)) { pn.hog = pn.hos; pn.hos = S26.BASE[player]?.hos || pn.hos; }
+    state.startStats = { gdp: G.effective(player, state).gdp, mil: G.effective(player, state).mil, stab: pn.stab, approval: state.player.approval, influence: state.player.influence };
     G.state = state;
     return state;
   };
@@ -214,7 +221,7 @@
       u.combinedMilitary = U.clamp(leadMil + 0.5 * eff.filter((x) => x.o !== lead).reduce((a, x) => a + x.e.mil, 0), 0, 100);
     });
   };
-  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; s.intel = s.intel && typeof s.intel === 'object' ? s.intel : {}; s.worldLedger = Array.isArray(s.worldLedger) ? s.worldLedger : []; if (!s.factions || typeof s.factions !== 'object') { s.factions = {}; G.initFactions(s, s.playerCode); } if (!s.clock) s.clock = G.clockFromDate(s); if (s.crisis === undefined) s.crisis = null; G.refreshUnions(s); } return s; };
+  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; s.intel = s.intel && typeof s.intel === 'object' ? s.intel : {}; s.worldLedger = Array.isArray(s.worldLedger) ? s.worldLedger : []; if (!s.factions || typeof s.factions !== 'object') { s.factions = {}; G.initFactions(s, s.playerCode); } if (!s.chokepoints || typeof s.chokepoints !== 'object' || !s.chokepoints.hormuz) S26.Choke.init(s); s.timeline = Array.isArray(s.timeline) ? s.timeline : []; s.summits = Array.isArray(s.summits) ? s.summits : []; if (s.summit === undefined) s.summit = null; if (s.retrospective === undefined) s.retrospective = null; if (!s.startStats) { const e0 = G.effective(s.playerCode, s); s.startStats = { gdp: e0.gdp, mil: e0.mil, stab: s.nations[s.playerCode].stab, approval: s.player.approval, influence: s.player.influence }; } if (!s.clock) s.clock = G.clockFromDate(s); if (s.crisis === undefined) s.crisis = null; G.refreshUnions(s); } return s; };
 
   // ---------- derived ----------
   function blocIds(state, code) { return state.blocs.filter((b) => b.members.includes(code)).map((b) => b.id); }

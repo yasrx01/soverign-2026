@@ -130,6 +130,11 @@
     if (!st || id === 'ATA') return '#1a212d';
     const n = st.nations[id];
     if (M.overlay === 'stability') return M.soft(U.stabColor(n.stab));
+    if (M.overlay === 'chokepoints') {
+      const w = S26.Choke.worstFor(st, id);
+      if (w) return M.soft(S26.Choke.STATUS[w].color);
+      return G.ownerOf(id) === st.playerCode ? M.soft(PLAYER_COLOR) : LAND;
+    }
     if (M.overlay === 'relations') {
       const owner = G.ownerOf(id);
       if (owner === st.playerCode) return M.soft(PLAYER_COLOR);
@@ -161,9 +166,10 @@
     if (M.selected && M.layers[M.selected]) M.layers[M.selected].bringToFront();
     M.updateLabels();
     M.renderLegend();
+    if (S26.Choke) S26.Choke.refreshMarkers();
   };
 
-  M.setOverlay = function (o) { M.overlay = o; M.refresh(); };
+  M.setOverlay = function (o) { M.overlay = o; M.refresh(); if (S26.Choke) S26.Choke.onOverlay(o); };
 
   M.select = function (id) {
     const prev = M.selected;
@@ -197,6 +203,7 @@
     const owner = G.ownerOf(id);
     let line;
     if (M.overlay === 'stability') line = `Stability ${Math.round(n.stab)}%`;
+    else if (M.overlay === 'chokepoints') line = S26.CHOKEPOINTS.filter((c) => c.holders.includes(id)).map((c) => c.short + ': ' + S26.Choke.STATUS[st.chokepoints[c.id].status].label).join(' · ') || 'No chokepoint on its coast';
     else if (M.overlay === 'relations') line = owner === st.playerCode ? 'Your territory' : `${G.relLabel(st.nations[owner].rel).label} (${st.nations[owner].rel > 0 ? '+' : ''}${Math.round(st.nations[owner].rel)})`;
     else {
       const b = G.blocsOf(owner).filter(G.isTerritorialBloc).map((x) => x.short);
@@ -229,6 +236,11 @@
     if (!st) { el.innerHTML = ''; return; }
     if (M.overlay === 'stability') {
       el.innerHTML = `<div class="lt">Domestic Stability</div><div class="grad"></div><div class="gl"><span>Collapse 0</span><span>50</span><span>100 Stable</span></div>`;
+      return;
+    }
+    if (M.overlay === 'chokepoints') {
+      const rows = [['#6fb48e', 'Open'], ['#d4a94e', 'Contested'], ['#d9766f', 'Blockaded']];
+      el.innerHTML = `<div class="lt">Chokepoints &amp; Corridors</div>` + rows.map(([c, t]) => `<div class="li"><span class="sw" style="background:${M.soft(c)}"></span>${t}</div>`).join('') + `<div class="li muted" style="margin-top:6px;max-width:250px">Shaded states hold a chokepoint. Click a marker for access, bonuses and options.</div>`;
       return;
     }
     if (M.overlay === 'relations') {

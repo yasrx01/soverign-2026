@@ -13,11 +13,29 @@
     $$('.tab-panel').forEach((p) => p.classList.toggle('on', p.id === 'tab-' + t));
   };
 
+  // ---------- floating panels ----------
+  const UI_KEY = 's26.ui';
+  UI.panels = { left: true, right: true };
+  UI.setPanel = (side, open, persist = true) => {
+    UI.panels[side] = open;
+    $('#' + side).classList.toggle('collapsed', !open);
+    document.body.classList.toggle(side + '-open', open);
+    if (persist) { try { localStorage.setItem(UI_KEY, JSON.stringify(UI.panels)); } catch (e) { /* ignore */ } }
+  };
+  UI.initPanels = () => {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); } catch (e) { saved = null; }
+    const wide = window.innerWidth >= 1500;
+    UI.setPanel('left', saved ? !!saved.left : wide, false);
+    UI.setPanel('right', saved ? !!saved.right : true, false);
+  };
+
   UI.renderAll = () => {
     if (!G.state) return;
     UI.renderTopbar();
     UI.renderCommand();
     UI.renderDossier();
+    UI.renderUnion();
     UI.renderWorld();
     UI.renderChronicle();
     UI.renderTicker();
@@ -149,8 +167,8 @@
     } catch (e) {
       busy.classList.remove('on');
       console.error(e);
-      U.toast('Turn failed: ' + e.message, 'err');
-      if (!/Cancelled/.test(e.message)) setTimeout(() => alert('The AI turn failed:\n\n' + e.message + '\n\nYour orders were kept. Check Settings → Test Connection, try another model, or enable the offline fallback.'), 50);
+      U.toast(/Cancelled/.test(e.message) ? 'Turn cancelled. Your orders were kept.' : 'Turn failed: ' + e.message + ' Your orders were kept. Check Settings → Test Connection or try another model.', 'err', 20000);
+
     } finally { clearInterval(tick); }
   };
 
@@ -163,7 +181,7 @@
       if (!v || Math.abs(v) < 0.05) return '';
       return `<span class="delta ${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : '−'}${money ? U.money(Math.abs(v)) : Math.abs(v).toFixed(digits)} ${label}</span>`;
     };
-    const special = [...entry.terrEvents, ...entry.blocEvents].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
+    const special = [...entry.terrEvents, ...entry.blocEvents, ...(entry.unionEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
     $('#rep-body').innerHTML = `
       <div class="rep-grid">
         <div>
@@ -192,6 +210,7 @@
     UI.selected = id;
     S26.Map.select(id);
     UI.renderDossier();
+    UI.setPanel('right', true, false);
     UI.tab('dossier');
     if ($('#tab-command .target-hint')) $('#tab-command .target-hint').innerHTML = UI.targetName() ? `Target: <b>${esc(UI.targetName())}</b>` : 'Click a nation on the map to set a target';
   };
@@ -214,6 +233,8 @@
     else if (ownedByPlayer) badges.push(`<span class="badge" style="color:var(--gold);border-color:rgba(232,184,74,.5)">YOUR TERRITORY</span>`);
     else badges.push(`<span class="badge" style="color:${rel.color};border-color:${rel.color}80">${rel.label.toUpperCase()} · ${st.nations[owner].rel > 0 ? '+' : ''}${Math.round(st.nations[owner].rel)}</span>`);
     if (owner !== id) badges.push(`<span class="badge" style="color:var(--text-2);border-color:var(--line-2)">UNDER ${esc(st.nations[owner].name.toUpperCase())}</span>`);
+    const un = G.unionOf(id);
+    if (un) badges.push(`<span class="badge" style="color:${un.color};border-color:${un.color}80">${esc(un.name.toUpperCase())} · ${G.STAGE_LABEL[un.stage].toUpperCase()}</span>`);
     if (n.originalName) badges.push(`<span class="badge" style="color:var(--accent);border-color:rgba(76,194,255,.4)">UNIFIED STATE</span>`);
 
     const meter = (label, val, max, color, txt) => `<div class="meter"><div class="ml">${label}</div><div class="mv" style="color:${color}">${txt ?? Math.round(val)}</div><div class="bar"><i style="width:${U.clamp(val / max * 100, 0, 100)}%;background:${color}"></i></div></div>`;
@@ -239,6 +260,13 @@
           <button class="btn small" data-qa="3">Unification Vote</button>
         </div></div>` : '';
 
+    const figs = !isPlayer && !ownedByPlayer && id !== 'ATA' ? S26.Chat.figures(id) : null;
+    const talk = figs ? `
+      <div class="section"><div class="section-title">Diplomatic Channel</div>
+        <button class="btn gold" style="width:100%" data-chat="hos">Speak with Leader${figs.list[0].name ? ': ' + esc(figs.list[0].name) : ''}</button>
+        <div class="figure-list">${figs.list.slice(1).map((f) => `<button class="figure" data-chat="${f.id}"><span>${esc(f.name || f.role)}</span><small>${esc(f.name ? f.role : 'Minister / official')}</small></button>`).join('')}</div>
+        ${owner !== id ? `<div class="muted small" style="margin-top:6px">${esc(n.name)} is administered by ${esc(st.nations[owner].name)}, so talks are held with its government.</div>` : ''}
+      </div>` : '';
     $('#tab-dossier').innerHTML = `
       <div class="dossier-head">${U.flagHTML(n)}<div><h3>${esc(n.name)}</h3><div class="formal">${esc(n.originalName ? 'formerly ' + n.originalName : (n.formal || n.subregion || ''))}</div><div>${badges.join('')}</div></div></div>
       <div class="kv">
@@ -255,6 +283,7 @@
         <div class="bloc-tags">${[...blocs, ...ownBlocs].map((b) => `<span class="bloc-tag" title="${esc(b.name)} — ${esc(b.type)}"><i style="background:${b.color}"></i>${esc(b.short)}</span>`).join('') || '<span class="muted small">Unaligned</span>'}</div>
       </div>
       ${realm.length > 1 ? `<div class="section"><div class="section-title">Realm &amp; Territories (${realm.length - 1})</div><div class="bloc-tags">${realm.filter((c) => c !== id).map((c) => `<span class="bloc-tag" style="cursor:pointer" data-goto="${c}">${esc(st.nations[c].name)}</span>`).join('')}</div></div>` : ''}
+      ${talk}
       ${actions}
       <div class="section"><div class="section-title">Recent Events</div><ul class="events">${tens}${evs}</ul></div>`;
 
@@ -262,7 +291,85 @@
       const tpl = S26.TEMPLATES[+b.dataset.qa];
       if (UI.addOrder(tpl.cat, UI.fillTemplate(tpl))) { U.toast(`Order queued: ${tpl.label} → ${UI.targetName()}`, 'ok'); }
     });
+    $$('#tab-dossier [data-chat]').forEach((b) => b.onclick = () => S26.Chat.openWith(id, b.dataset.chat));
     $$('#tab-dossier [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
+  };
+
+  // ---------- union tab ----------
+  UI.renderUnion = () => {
+    const st = G.state, P = st.playerCode;
+    const u = G.playerUnion();
+    const nm = (c) => st.nations[c]?.name || c;
+    const others = (st.unions || []).filter((x) => x !== u);
+    const otherHTML = others.length ? others.map((o) => `<div class="union-row" data-goto="${o.leaderCountry}" style="cursor:pointer"><i style="background:${o.color}"></i><span>${esc(o.name)}<br><small>${G.STAGE_LABEL[o.stage]} · led by ${esc(nm(o.leaderCountry))} · ${o.members.length} members</small></span><small>${Math.round(o.integration)}%</small></div>`).join('') : '<div class="empty">No other unions exist yet.</div>';
+    if (!u) {
+      $('#tab-union').innerHTML = `
+        <div class="section"><div class="section-title">Your Union</div>
+          <div class="empty" style="text-align:left;padding:14px">${esc(nm(P))} is not part of a union. Deep integration moves through three stages: <b>Bloc</b> (trade and defense coordination), <b>Confederation</b> (shared institutions) and <b>Federation</b> (a single state). Select a friendly nation on the map, then propose a union.</div>
+        </div>
+        <div class="section"><div class="union-actions">
+          <button class="btn" data-ua="found">Propose a union with ${esc(UI.targetName() || 'the selected nation')}</button>
+        </div></div>
+        <div class="section"><div class="section-title">Unions in the World</div>${otherHTML}</div>`;
+    } else {
+      const stages = G.STAGES;
+      const si = stages.indexOf(u.stage);
+      const stageHTML = stages.map((k, i) => `<div class="st ${i < si ? 'done' : ''} ${i === si ? 'now' : ''}" ${i === si ? `style="background:${u.color}"` : ''}>${G.STAGE_LABEL[k]}</div>`).join('');
+      const nextStage = stages[si + 1];
+      const hint = nextStage ? `${G.STAGE_LABEL[nextStage]} needs ${G.STAGE_MIN[nextStage]}% integration.` : 'Fully integrated: a single constitutional state.';
+      const memberOwners = new Set(u.members.map((c) => G.ownerOf(c)));
+      const actors = [];
+      Object.values(st.nations).forEach((n) => {
+        if (n.id === 'ATA' || G.ownerOf(n.id) !== n.id || memberOwners.has(n.id) || G.unionOf(n.id)) return;
+        const e = G.effective(n.id);
+        actors.push({ gdp: e.gdp, mil: e.mil, pop: e.pop });
+      });
+      (st.unions || []).forEach((x) => actors.push({ gdp: x.combinedGDP, mil: x.combinedMilitary, pop: x.combinedPop || 0 }));
+      const rk = (key, v) => 1 + actors.filter((a) => a[key] > v + 1e-9).length;
+      const total = u.members.reduce((a, c) => a + (st.nations[c]?.gdp || 0), 0) || 1;
+      const memberRows = u.members.map((c) => `<div class="union-row" data-goto="${c}" style="cursor:pointer"><i style="background:${u.color}"></i><span>${esc(nm(c))}${c === u.leaderCountry ? ' <span class="rank-pill">leader</span>' : ''}</span><small>${Math.round((st.nations[c]?.gdp || 0) / total * 100)}% GDP</small></div>`).join('');
+      const inviteTarget = UI.selected && !memberOwners.has(G.ownerOf(UI.selected)) && UI.targetName() ? UI.targetName() : 'Neighbor';
+      $('#tab-union').innerHTML = `
+        <div class="union-head"><div class="union-swatch" style="background:${u.color}"></div><div><h3>${esc(u.name)}</h3><div class="muted small">Led by ${esc(nm(u.leaderCountry))}${u.founded ? ' · est. ' + esc(u.founded) : ''}</div></div></div>
+        <div class="stage-track">${stageHTML}</div>
+        <div class="section"><div class="section-title"><span>Integration</span><span class="mono">${Math.round(u.integration)}%</span></div>
+          <div class="integ"><i style="width:${U.clamp(u.integration, 0, 100)}%;background:${u.color}"></i><b style="left:${G.STAGE_MIN.confederation}%"></b><b style="left:${G.STAGE_MIN.federation}%"></b></div>
+          <div class="integ-lbl"><span>0</span><span>Confederation ${G.STAGE_MIN.confederation}</span><span>Federation ${G.STAGE_MIN.federation}</span></div>
+          <div class="muted small" style="margin-top:6px">${esc(hint)}</div>
+        </div>
+        <div class="meters">
+          <div class="meter"><div class="ml">Combined GDP <span class="rank-pill">#${rk('gdp', u.combinedGDP)}</span></div><div class="mv">${U.money(u.combinedGDP)}</div></div>
+          <div class="meter"><div class="ml">Combined Military <span class="rank-pill">#${rk('mil', u.combinedMilitary)}</span></div><div class="mv">${Math.round(u.combinedMilitary)}</div></div>
+          <div class="meter" style="grid-column:span 2"><div class="ml">Population <span class="rank-pill">#${rk('pop', u.combinedPop || 0)}</span></div><div class="mv">${U.pop(u.combinedPop || 0)}</div></div>
+        </div>
+        ${u.desc ? `<div class="section muted small">${esc(u.desc)}</div>` : ''}
+        <div class="section"><div class="section-title">Diplomatic Actions</div><div class="union-actions">
+          <button class="btn" data-ua="summit">Host Integration Summit</button>
+          <button class="btn" data-ua="invite">Invite ${esc(inviteTarget)} to Bloc</button>
+          <button class="btn" data-ua="federate" ${u.stage === 'federation' ? 'disabled' : ''}>Propose Constitutional Federation</button>
+        </div></div>
+        <div class="section"><div class="section-title">Members (${u.members.length})</div>${memberRows}</div>
+        ${others.length ? `<div class="section"><div class="section-title">Other Unions</div>${otherHTML}</div>` : ''}`;
+    }
+    $$('#tab-union [data-goto]').forEach((b) => b.onclick = () => { UI.selectNation(b.dataset.goto); S26.Map.flyTo(b.dataset.goto); });
+    $$('#tab-union [data-ua]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.ua;
+      const tgt = UI.targetName();
+      let text;
+      if (k === 'found') {
+        if (!tgt) { U.toast('Click a nation on the map to choose a partner first.', 'err'); return; }
+        text = UI.fillTemplate(S26.TEMPLATES[0]);
+      } else if (k === 'summit') {
+        text = `Host an Integration Summit for the ${u.name} (currently a ${u.stage}), bringing all member leaders together to harmonise trade, defense and legal frameworks and deepen integration.`;
+      } else if (k === 'invite') {
+        const inside = UI.selected && u.members.map((c) => G.ownerOf(c)).includes(G.ownerOf(UI.selected));
+        if (!tgt || inside) { U.toast('Click a nation outside the union on the map first.', 'err'); return; }
+        text = `Invite ${tgt} to join the ${u.name} as a full member, launching an accession process and negotiating terms with existing members.`;
+      } else {
+        text = `Propose a Constitutional Federation for the ${u.name}: convene a constitutional convention to merge the member states into a single federal state with shared institutions, subject to ratification.`;
+      }
+      if (UI.addOrder('diplomacy', text)) U.toast('Order queued in Diplomacy. Open the Command tab to execute the turn.', 'ok');
+    });
   };
 
   // ---------- world tab ----------
@@ -301,8 +408,8 @@
       const parts = [];
       if (f === 'all') {
         parts.push(`<div class="summary">${U.paragraphs(c.summary)}</div>`);
-        const special = [...(c.terrEvents || []), ...(c.blocEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
-        const dup = /^(Territory →|Joined |Left |Alliance Formed|Union Formed|.* Dissolved)/;
+        const special = [...(c.terrEvents || []), ...(c.blocEvents || []), ...(c.unionEvents || [])].map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
+        const dup = /^(Territory →|Joined |Left |Alliance Formed|Union |.* Dissolved)/;
         const pd = (c.deltas || []).filter((d) => d.code === st.playerCode && d.dir !== 'event').map((d) => `<span class="delta ${d.dir}">${esc(d.label)}</span>`).join('');
         const others = (c.deltas || []).filter((d) => d.dir === 'event' && !dup.test(d.label)).slice(0, 6).map((d) => `<span class="delta event">${esc(st.nations[d.code]?.name || d.code)}: ${esc(d.label)}</span>`).join('');
         if (special || pd || others) parts.push(`<div class="deltas">${special}${pd}${others}</div>`);
@@ -355,6 +462,7 @@
     $('#ng-start').disabled = !p;
     if (!p) { el.innerHTML = '<div class="muted" style="padding:30px 0;text-align:center">Select a nation from the list.<br><span class="small">You can play any of the world\'s 200+ states and territories, from superpowers to microstates.</span></div>'; return; }
     const b = p.base || {};
+    const inc = G.incumbent(p.id);
     const blocs = S26.BLOCS.filter((x) => x.members.includes(p.id)).map((x) => `<span class="bloc-tag"><i style="background:${x.color}"></i>${esc(x.short)}</span>`).join('') || '<span class="muted small">Unaligned</span>';
     const gdp = b.gdp || p.gdp * 1.25;
     const mil = b.mil ?? '≈' + Math.round(3 + 5 * Math.log10(gdp + 1) + 2.5 * Math.log10(p.pop / 1e6 + 1));
@@ -363,6 +471,7 @@
     el.innerHTML = `
       <div class="dossier-head" style="margin-bottom:6px">${U.flagHTML({ id: p.id, iso2: p.iso2 })}<div><h3>${esc(p.name)}</h3><div class="formal">${esc(b.gov || p.formal || p.subregion)}</div></div></div>
       <div class="small muted">${esc(b.hos || '')}${b.hog ? ' · ' + esc(b.hog) : ''}</div>
+      ${inc.name ? `<div class="chips" style="margin:8px 0 0"><span class="chip" id="ng-incumbent" title="Fill in the real leader">Play as the incumbent: ${esc(inc.title ? inc.title + ' ' : '')}${esc(inc.name)}</span></div>` : ''}
       <div class="meters">
         <div class="meter"><div class="ml">GDP</div><div class="mv">${U.money(gdp)}</div></div>
         <div class="meter"><div class="ml">Population</div><div class="mv">${U.pop(p.pop)}</div></div>
@@ -371,6 +480,8 @@
       </div>
       <div class="bloc-tags" style="margin-top:10px">${blocs}</div>
       ${tension.length ? `<div class="small" style="margin-top:8px;color:var(--warn)">Involved in: ${esc(tension.join(' · '))}</div>` : ''}`;
+    const incBtn = $('#ng-incumbent');
+    if (incBtn) incBtn.onclick = () => { $('#ng-leader').value = inc.name; $('#ng-title').value = inc.title || 'President'; };
     if (!$('#ng-title').value) $('#ng-title').placeholder = /PM|Prime/.test(b.hog || '') ? 'Prime Minister' : /King|Emir|Sultan/.test(b.hos || '') ? (b.hos.split(' ')[0]) : 'President';
   };
   UI.startNewGame = () => {
@@ -378,7 +489,7 @@
     if (G.state && G.state.turn > 1 && !confirm('Start a new campaign? Your current autosave will be replaced. Export it first if you want to keep it.')) return;
     G.newCampaign({
       player: UI.ngPick,
-      leaderName: $('#ng-leader').value.trim() || 'The Leader',
+      leaderName: $('#ng-leader').value.trim() || G.incumbent(UI.ngPick).name || 'The Leader',
       title: $('#ng-title').value.trim() || $('#ng-title').placeholder || 'President',
       vision: $('#ng-vision').value.trim(),
       pace: UI.ngPace,
@@ -430,9 +541,12 @@
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       ['modal-report', 'modal-settings'].forEach(UI.closeModal);
+      if (S26.Chat) S26.Chat.close();
       if (G.state) UI.closeModal('modal-newgame');
     });
     $$('#right-tabs button').forEach((b) => b.onclick = () => UI.tab(b.dataset.t));
+    $('#toggle-left').onclick = () => UI.setPanel('left', !UI.panels.left);
+    $('#toggle-right').onclick = () => UI.setPanel('right', !UI.panels.right);
     $$('#overlay-switch button').forEach((b) => b.onclick = () => {
       $$('#overlay-switch button').forEach((x) => x.classList.toggle('on', x === b));
       S26.Map.setOverlay(b.dataset.o);

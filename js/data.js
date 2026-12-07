@@ -159,6 +159,52 @@ DOM|President Luis Abinader||Presidential republic|64|6|130|4.5
 JAM|King Charles III|PM Andrew Holness|Parliamentary constitutional monarchy|58|2|20|1.5
 GUY|President Irfaan Ali|PM Mark Phillips|Parliamentary republic|58|2|25|10.0
 SUR|President Jennifer Geerlings-Simons||Parliamentary republic|50|1|4.5|3.0
+VAT|Pope Leo XIV|Cardinal Pietro Parolin (Secretary of State)|Elective absolute theocratic monarchy|92|1|0.4|0.0
+VUT|President Nikenike Vurobaravu|PM Jotham Napat|Parliamentary republic|55|1|1.2|2.5
+FSM|President Wesley Simina||Federal republic (Compact of Free Association with the US)|75|1|0.5|2.0
+MHL|President Hilda Heine||Presidential republic (Compact of Free Association with the US)|72|1|0.3|2.0
+TTO|President Christine Kangaloo|PM Kamla Persad-Bissessar|Parliamentary republic|52|4|29|1.5
+TON|King Tupou VI|PM Lord Fakafanua|Constitutional monarchy|75|1|0.5|2.5
+TGO|President Jean-Lucien Savi de Tové|President of the Council Faure Gnassingbé|Parliamentary republic (dominant-party)|52|5|9.5|5.0
+SWZ|King Mswati III|PM Russell Dlamini|Absolute monarchy|52|3|5|3.0
+SLB|King Charles III|PM Jeremiah Manele|Constitutional monarchy, parliamentary|55|1|1.7|2.5
+SLE|President Julius Maada Bio||Presidential republic|52|3|6.5|4.5
+SYC|President Patrick Herminie||Presidential republic|78|2|2.2|3.0
+STP|President Carlos Vila Nova||Semi-presidential republic|58|1|0.7|3.0
+SMR|Captains Regent (rotating)||Parliamentary diarchic republic|90|1|2.1|1.5
+WSM|Head of State Tuimalealiifano Vaaletoa Sualauvi II|PM La'auli Leuatea Schmidt|Parliamentary republic|75|1|0.9|3.0
+VCT|King Charles III|PM Godwin Friday|Constitutional monarchy, parliamentary|68|1|1|3.0
+LCA|King Charles III|PM Philip J. Pierre|Constitutional monarchy, parliamentary|70|1|2.8|3.0
+KNA|King Charles III|PM Terrance Drew|Constitutional monarchy, parliamentary|72|1|1.1|3.0
+PLW|President Surangel Whipps Jr.||Presidential republic (Compact of Free Association with the US)|78|1|0.3|3.0
+NRU|President David Adeang||Parliamentary republic|60|1|0.15|2.0
+NAM|President Netumbo Nandi-Ndaitwah||Semi-presidential republic|68|4|13|3.5
+MCO|Prince Albert II|Minister of State Christophe Mirmand|Constitutional monarchy (principality)|92|2|8.6|2.0
+MUS|President Dharam Gokhool|PM Navin Ramgoolam|Parliamentary republic|70|2|15.5|3.5
+MRT|President Mohamed Ould Ghazouani|PM Mokhtar Ould Djay|Semi-presidential republic|55|8|11|4.5
+MWI|President Peter Mutharika||Presidential republic|48|3|13|3.5
+MDG|Col. Michael Randrianirina (military-led transition)|PM Herintsalama Rajaonarivelo|Military transitional government|35|5|17|3.0
+LIE|Prince Hans-Adam II (Hereditary Prince Alois as regent)|PM Brigitte Haas|Constitutional monarchy (principality)|92|1|7.5|1.5
+LBR|President Joseph Boakai||Presidential republic|52|2|4.5|5.0
+LSO|King Letsie III|PM Sam Matekane|Constitutional monarchy, parliamentary|50|2|2.2|2.5
+KIR|President Taneti Maamau||Presidential republic|65|1|0.3|3.5
+GNB|Gen. Horta N'Tam (military transition)||Military transitional government|30|3|2|4.0
+GRD|King Charles III|PM Dickon Mitchell|Constitutional monarchy, parliamentary|75|1|1.4|3.5
+GMB|President Adama Barrow||Presidential republic|52|2|2.3|5.5
+GNQ|President Teodoro Obiang Nguema Mbasogo|PM Manuela Roka Botey|Presidential republic (authoritarian)|50|5|12|1.0
+DMA|President Sylvanie Burton|PM Roosevelt Skerrit|Parliamentary republic|72|1|0.6|4.0
+COG|President Denis Sassou Nguesso||Presidential republic (authoritarian)|50|4|14|3.0
+COM|President Azali Assoumani||Presidential republic|52|2|1.4|3.5
+CPV|President José Maria Neves|PM Ulisses Correia e Silva|Semi-presidential republic|80|2|2.4|4.5
+BDI|President Évariste Ndayishimiye||Presidential republic|40|4|2.6|3.5
+BWA|President Duma Boko||Parliamentary republic|70|4|19|2.5
+BEN|President Patrice Talon||Presidential republic|58|4|20|6.0
+BLZ|King Charles III|PM Johnny Briceño|Constitutional monarchy, parliamentary|65|2|3.2|3.0
+BRB|President Jeffrey Bostic|PM Mia Mottley|Parliamentary republic|80|2|6.5|3.0
+BHS|King Charles III|PM Philip Davis|Constitutional monarchy, parliamentary|72|3|14|2.5
+ATG|King Charles III|PM Gaston Browne|Constitutional monarchy, parliamentary|72|1|2.3|3.5
+AND|Co-Princes Emmanuel Macron and Joan-Enric Vives|Head of Government Xavier Espot Zamora|Parliamentary co-principality|92|1|3.9|2.0
+TUV|King Charles III|PM Feleti Teo|Constitutional monarchy, parliamentary|70|1|0.06|3.0
 `;
 
   const BASE = {};

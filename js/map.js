@@ -1,9 +1,24 @@
-/* Leaflet world map with three political overlays */
+/* Leaflet world map: three political overlays, unions, zoom-aware labels */
 (function () {
   const U = S26.U, G = S26.G;
-  const M = { overlay: 'sovereignty', selected: null, layers: {}, labels: [] };
-  const PLAYER_COLOR = '#e8b84a';
-  const UNALIGNED = '#343d4b';
+  const M = { overlay: 'sovereignty', selected: null, layers: {}, labels: [], unionLayer: null };
+  const PLAYER_COLOR = '#dcb865';
+  const LAND = '#1e2634';
+  const BORDER = '#2a3446';
+  const MAJOR = ['USA', 'CHN', 'RUS', 'IND', 'BRA', 'CAN', 'AUS', 'DEU', 'GBR', 'FRA', 'JPN', 'SAU', 'IRN', 'TUR', 'MEX', 'IDN', 'EGY', 'ZAF', 'NGA', 'ARG', 'KAZ', 'DZA', 'PAK', 'COD'];
+
+  // ---------- colour helpers ----------
+  const rgbOf = (c) => {
+    if (/^#[0-9a-f]{6}$/i.test(c)) return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const m = /rgb\((\d+),\s*(\d+),\s*(\d+)/.exec(c || '');
+    return m ? [+m[1], +m[2], +m[3]] : null;
+  };
+  const mix = (a, b, t) => {
+    const x = rgbOf(a), y = rgbOf(b);
+    if (!x || !y) return a;
+    return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('');
+  };
+  M.soft = (c) => mix(c, LAND, 0.36);
 
   M.init = function () {
     const map = L.map('map', {
@@ -15,11 +30,10 @@
     map.attributionControl.setPrefix(false).addAttribution('Borders: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a> · <a href="https://leafletjs.com" target="_blank">Leaflet</a>');
     M.map = map;
 
-    // graticule for the war-room feel
     const grat = [];
     for (let lon = -180; lon <= 180; lon += 30) grat.push([[-85, lon], [85, lon]]);
     for (let lat = -60; lat <= 80; lat += 20) grat.push([[lat, -180], [lat, 180]]);
-    L.polyline(grat, { color: '#4cc2ff', weight: 0.5, opacity: 0.07, interactive: false }).addTo(map);
+    L.polyline(grat, { color: '#8fb4d4', weight: 0.5, opacity: 0.05, interactive: false }).addTo(map);
 
     M.geo = L.geoJSON(window.WORLD_GEOJSON, {
       style: (f) => M.styleFor(f.properties.id),
@@ -34,39 +48,72 @@
       },
     }).addTo(map);
 
-    // labels
+    // country labels: priority = major powers first, then by economy size
     for (const f of window.WORLD_GEOJSON.features) {
       const p = f.properties;
       if (!p.playable && p.id !== 'GRL') continue;
-      const icon = L.divIcon({ className: '', html: `<div class="map-label" data-id="${p.id}">${U.esc(p.name)}</div>`, iconSize: [0, 0] });
+      const major = MAJOR.indexOf(p.id);
+      const pri = major >= 0 ? major : 100 + (1e6 - (p.gdp || 0));
+      const min = major >= 0 ? 2 : Math.max((p.minLabel || 5) + 0.4, 3.25);
+      const icon = L.divIcon({ className: '', html: `<div class="map-label hide" data-id="${p.id}">${U.esc(p.name)}</div>`, iconSize: [0, 0] });
       const m = L.marker([p.ly, p.lx], { icon, interactive: false, keyboard: false }).addTo(map);
-      M.labels.push({ id: p.id, min: p.minLabel || 5, m });
+      M.labels.push({ id: p.id, min, pri, m, lat: p.ly, lng: p.lx });
     }
+    M.unionLayer = L.layerGroup().addTo(map);
     map.on('zoomend', M.updateLabels);
-    map.on('click', (e) => { if (!e.originalEvent.defaultPrevented && e.originalEvent.target.id === 'map') { /* ocean click */ } });
     M.updateLabels();
   };
 
+  // ---------- labels (zoom-aware, collision filtered) ----------
   M.updateLabels = function () {
     if (!M.map) return;
     const z = M.map.getZoom();
     const st = G.state;
-    M.labels.forEach((l) => {
+    const placed = [];
+    const clash = (b) => placed.some((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0);
+    const box = (pt, w, h) => ({ x0: pt.x - w / 2, x1: pt.x + w / 2, y0: pt.y - h / 2, y1: pt.y + h / 2 });
+
+    // union names are always shown, and take priority
+    M.unionLayer.clearLayers();
+    const fedMembers = new Set();
+    (st?.unions || []).forEach((u) => {
+      if (u.stage === 'federation') u.members.forEach((c) => { fedMembers.add(c); G.realm(c).forEach((r) => fedMembers.add(r)); });
+      const pts = u.members.map((c) => M.labels.find((l) => l.id === c)).filter(Boolean);
+      if (!pts.length) return;
+      const lat = pts.reduce((a, l) => a + l.lat, 0) / pts.length;
+      const lng = pts.reduce((a, l) => a + l.lng, 0) / pts.length;
+      const fed = u.stage === 'federation';
+      const cls = 'map-label union' + (fed ? ' fed' : '');
+      const icon = L.divIcon({ className: '', html: `<div class="${cls}" style="color:${mix(u.color, '#ffffff', 0.25)}">${U.esc(u.name)}</div>`, iconSize: [0, 0] });
+      L.marker([lat, lng], { icon, interactive: false, keyboard: false }).addTo(M.unionLayer);
+      placed.push(box(M.map.latLngToContainerPoint([lat, lng]), u.name.length * (fed ? 10 : 8.2) + 14, fed ? 22 : 18));
+    });
+
+    const sorted = M.labels.slice().sort((a, b) => a.pri - b.pri);
+    sorted.forEach((l) => {
       const el = l.m.getElement()?.firstChild;
       if (!el) return;
-      const owned = st && G.ownerOf(l.id) !== l.id;
-      const show = !owned && l.min <= z + 0.9;
+      let show = false;
+      const hidden = st && (G.ownerOf(l.id) !== l.id || fedMembers.has(l.id));
+      if (st) {
+        el.textContent = st.nations[l.id].name;
+        el.classList.toggle('player', l.id === st.playerCode);
+      }
+      if (!hidden && l.min <= z) {
+        const b = box(M.map.latLngToContainerPoint([l.lat, l.lng]), el.textContent.length * 7.4 + 12, 16);
+        if (!clash(b)) { placed.push(b); show = true; }
+      }
       el.classList.toggle('hide', !show);
-      el.classList.toggle('player', !!st && G.ownerOf(l.id) === st.playerCode);
-      if (st) el.textContent = st.nations[l.id].name;
     });
   };
 
   // ---------- colours ----------
   M.sovereignColor = function (id) {
     const st = G.state;
-    if (!st) return UNALIGNED;
+    if (!st) return LAND;
     const owner = G.ownerOf(id);
+    const union = G.unionOf(owner);
+    if (union) return union.color;
     if (owner === st.playerCode) return PLAYER_COLOR;
     const blocs = G.blocsOf(owner);
     const custom = blocs.find((b) => b.custom && G.isTerritorialBloc(b));
@@ -75,20 +122,20 @@
     if (terr) return terr.color;
     for (const name in S26.SPHERES) if (S26.SPHERES[name].members.includes(owner)) return S26.SPHERES[name].color;
     if (blocs.find((b) => b.id === 'AU')) return '#6e5a36';
-    return UNALIGNED;
+    return LAND;
   };
 
   M.fillFor = function (id) {
     const st = G.state;
-    if (!st || id === 'ATA') return '#1a212b';
+    if (!st || id === 'ATA') return '#1a212d';
     const n = st.nations[id];
-    if (M.overlay === 'stability') return U.stabColor(n.stab);
+    if (M.overlay === 'stability') return M.soft(U.stabColor(n.stab));
     if (M.overlay === 'relations') {
       const owner = G.ownerOf(id);
-      if (owner === st.playerCode) return PLAYER_COLOR;
-      return G.relLabel(st.nations[owner].rel).color;
+      if (owner === st.playerCode) return M.soft(PLAYER_COLOR);
+      return M.soft(G.relLabel(st.nations[owner].rel).color);
     }
-    return M.sovereignColor(id);
+    return M.soft(M.sovereignColor(id));
   };
 
   M.styleFor = function (id) {
@@ -96,12 +143,15 @@
     const isPlayer = st && G.ownerOf(id) === st.playerCode;
     const sel = M.selected === id;
     const dependent = st && st.nations[id] && st.nations[id].owner !== id;
+    const union = st && id !== 'ATA' && M.overlay === 'sovereignty' ? G.unionOf(id) : null;
+    const fed = !!union && union.stage === 'federation';
     return {
       fillColor: M.fillFor(id),
-      fillOpacity: id === 'ATA' ? 0.5 : (dependent ? 0.62 : (M.overlay === 'sovereignty' && M.sovereignColor(id) === UNALIGNED ? 0.85 : 0.78)),
-      color: sel ? '#ffffff' : (isPlayer ? '#ffd877' : '#0a0f16'),
-      weight: sel ? 2.2 : (isPlayer ? 1.3 : 0.6),
-      opacity: 1,
+      fillOpacity: id === 'ATA' ? 0.5 : (dependent ? 0.7 : (M.overlay === 'sovereignty' && M.sovereignColor(id) === LAND ? 0.9 : 0.82)),
+      color: sel ? '#eef3fb' : (isPlayer ? '#e6c978' : (fed ? mix(union.color, '#ffffff', 0.35) : BORDER)),
+      weight: sel ? 2 : (isPlayer ? 1.4 : (fed ? 0.9 : 0.6)),
+      opacity: fed && !sel && !isPlayer ? 0.75 : 1,
+      dashArray: fed && !sel ? '3 4' : null,
     };
   };
 
@@ -122,13 +172,19 @@
     if (id && M.layers[id]) { M.layers[id].setStyle(M.styleFor(id)); M.layers[id].bringToFront(); }
   };
 
+  // fly to a nation, keeping it clear of any open floating panels
+  const panelPad = () => {
+    const w = (id, cls) => (document.body.classList.contains(cls) ? (U.$(id)?.offsetWidth || 0) + 28 : 0);
+    return { l: w('#left', 'left-open'), r: w('#right', 'right-open') };
+  };
   M.flyTo = function (id) {
     const l = M.layers[id];
     if (!l) return;
     const b = l.getBounds();
     const size = Math.max(b.getEast() - b.getWest(), b.getNorth() - b.getSouth());
     if (size > 120) { M.map.flyTo([28, 15], 2.5, { duration: 0.8 }); return; }
-    M.map.flyToBounds(b, { padding: [60, 60], maxZoom: 5, duration: 0.9 });
+    const p = panelPad();
+    M.map.flyToBounds(b, { paddingTopLeft: [p.l + 40, 70], paddingBottomRight: [p.r + 40, 60], maxZoom: 5, duration: 0.9 });
   };
 
   // ---------- hover ----------
@@ -136,7 +192,7 @@
   M.hover = function (id, e) {
     const st = G.state; if (!st) return;
     const l = M.layers[id];
-    if (M.selected !== id) l.setStyle({ weight: 1.6, color: '#cfe8ff' });
+    if (M.selected !== id) l.setStyle({ weight: 1.6, color: '#d6e6f5' });
     const n = st.nations[id];
     const owner = G.ownerOf(id);
     let line;
@@ -146,8 +202,10 @@
       const b = G.blocsOf(owner).filter(G.isTerritorialBloc).map((x) => x.short);
       line = owner === st.playerCode ? 'Your realm' : (b.length ? b.join(' · ') : 'Unaligned');
     }
+    const un = G.unionOf(id);
+    const unionLine = un ? `<div class="hs" style="color:${un.color}">${U.esc(un.name)} · ${G.STAGE_LABEL[un.stage]}</div>` : '';
     const ownerLine = owner !== id ? `<div class="hs">Under ${U.esc(st.nations[owner].name)}</div>` : '';
-    hc().innerHTML = `<div class="hn">${U.esc(n.name)}</div>${ownerLine}<div class="hs">${U.esc(line)}</div>`;
+    hc().innerHTML = `<div class="hn">${U.esc(n.name)}</div>${ownerLine}${unionLine}<div class="hs">${U.esc(line)}</div>`;
     hc().style.display = 'block';
     M.moveHover(e);
   };
@@ -174,13 +232,13 @@
       return;
     }
     if (M.overlay === 'relations') {
-      const rows = [['#e8b84a', 'Your realm'], ['#2fbf71', 'Allied (60+)'], ['#8fd16a', 'Friendly (20+)'], ['#7a8597', 'Neutral'], ['#e39b3b', 'Rival (−20)'], ['#e0453a', 'Hostile (−60)']];
-      el.innerHTML = `<div class="lt">Relations with ${U.esc(st.nations[st.playerCode].name)}</div>` + rows.map(([c, t]) => `<div class="li"><span class="sw" style="background:${c}"></span>${t}</div>`).join('');
+      const rows = [[PLAYER_COLOR, 'Your realm'], ['#2fbf71', 'Allied (60+)'], ['#8fd16a', 'Friendly (20+)'], ['#7a8597', 'Neutral'], ['#e39b3b', 'Rival (−20)'], ['#e0453a', 'Hostile (−60)']];
+      el.innerHTML = `<div class="lt">Relations with ${U.esc(st.nations[st.playerCode].name)}</div>` + rows.map(([c, t]) => `<div class="li"><span class="sw" style="background:${M.soft(c)}"></span>${t}</div>`).join('');
       return;
     }
-    // sovereignty: show blocs that actually colour something
     const used = new Map();
-    used.set(PLAYER_COLOR, 'Your realm');
+    (st.unions || []).forEach((u) => used.set(u.color, `${u.name} (${G.STAGE_LABEL[u.stage].toLowerCase()})`));
+    if (!G.playerUnion()) used.set(PLAYER_COLOR, 'Your realm');
     for (const id in st.nations) {
       if (id === 'ATA') continue;
       const c = M.sovereignColor(id);
@@ -190,11 +248,12 @@
       let label = b ? b.short : null;
       if (!label) for (const nm in S26.SPHERES) if (S26.SPHERES[nm].color === c) label = nm;
       if (!label && c === '#6e5a36') label = 'African Union (other)';
-      if (!label && c === UNALIGNED) label = 'Unaligned';
+      if (!label && c === LAND) label = 'Unaligned';
       if (label) used.set(c, label);
     }
-    const items = [...used.entries()].map(([c, t]) => `<div class="li"><span class="sw" style="background:${c}"></span>${U.esc(t)}</div>`).join('');
-    el.innerHTML = `<div class="lt">Sovereignty &amp; Blocs</div><div class="legend-cols">${items}</div>`;
+    const items = [...used.entries()].map(([c, t]) => `<div class="li"><span class="sw" style="background:${M.soft(c)}"></span>${U.esc(t)}</div>`).join('');
+    const own = G.playerUnion() ? `<div class="li"><span class="sw" style="background:none;box-shadow:inset 0 0 0 1.5px #e6c978"></span>Your realm (outline)</div>` : '';
+    el.innerHTML = `<div class="lt">Sovereignty &amp; Blocs</div><div class="legend-cols">${items}${own}</div>`;
   };
 
   S26.Map = M;

@@ -20,23 +20,31 @@
       log(`Contacting ${engineLabel}…`);
       let text;
       try {
-        text = await AI.call(AI.SYSTEM, user, { signal: abortCtrl.signal });
+        AI.lastModelUsed = null;
+        text = await AI.call(AI.SYSTEM, user, { signal: abortCtrl.signal, onNote: log });
+        if (AI.lastModelUsed) { engineLabel = 'Gemini · ' + AI.lastModelUsed; U.toast(`${s.gemini.model} was unavailable, so this turn was answered by ${AI.lastModelUsed}.`, '', 7000); }
         log(`Response received (${(text.length / 1000).toFixed(1)}k chars). Parsing…`);
         result = AI.parseJSON(text);
       } catch (e) {
         if (/Cancelled/.test(e.message)) throw e;
-        log('First attempt failed: ' + e.message);
+        const kind = text ? 'JSON parsing error' : 'API error';
+        log(`${kind}: ${e.message}`);
+        U.toast(`${engineLabel} ${kind}: ${e.message}`, 'err');
         if (text) {
           // one repair attempt: ask the model to fix its own JSON
-          log('Asking model to repair its JSON output…');
+          log('Asking the model to repair its JSON output…');
           try {
-            const fixed = await AI.call('You convert text into a single valid JSON object. Output JSON only.', 'Fix this into valid JSON matching the same structure. Output only the JSON object:\n\n' + text.slice(0, 30000), { signal: abortCtrl.signal });
+            const fixed = await AI.call('You convert text into a single valid JSON object. Output JSON only.', 'Fix this into valid JSON matching the same structure. Output only the JSON object:\n\n' + text.slice(0, 30000), { signal: abortCtrl.signal, onNote: log });
             result = AI.parseJSON(fixed);
-          } catch (e2) { log('Repair failed: ' + e2.message); }
+            log('JSON repaired.');
+          } catch (e2) { log('Repair failed: ' + e2.message); U.toast('JSON repair failed: ' + e2.message, 'err'); }
         }
         if (!result) {
-          if (s.fallback) { log('Falling back to offline simulator.'); result = E.offline(state, orders); engineLabel = 'Offline fallback'; }
-          else throw e;
+          if (s.fallback) {
+            log('Falling back to offline simulator (enabled in Settings).');
+            U.toast(`${engineLabel} failed, so this turn used the offline simulator. Turn off the fallback in Settings to see errors instead.`, 'err');
+            result = E.offline(state, orders); engineLabel = 'Offline fallback';
+          } else throw e;
         }
       }
     }
@@ -105,6 +113,19 @@
       applyNation(code, u, code === P && !r.player);
     });
 
+    // 2b. personal diplomacy: trust built in 1-on-1 talks shifts that nation's attitude
+    Object.values(state.chats || {}).forEach((c) => {
+      const n = state.nations[c.code];
+      if (!n || !c.msgs.some((m) => m.turn === turn)) return;
+      const dt = c.trust - (c.applied ?? c.trust);
+      if (dt) {
+        const dr = U.clamp(Math.round(dt * 1.5), -15, 15);
+        n.rel = U.clamp(n.rel + dr, -100, 100);
+        deltas.push({ code: c.code, label: `${U.signed(dr)} Relations (talks)`, dir: dr > 0 ? 'up' : 'down' });
+      }
+      c.applied = c.trust;
+    });
+
     // 3. bloc updates
     const blocEvents = [];
     arr(r.blocUpdates).forEach((b) => {
@@ -132,6 +153,79 @@
         state.blocs = state.blocs.filter((x) => x !== bloc);
         blocEvents.push(`${bloc.name} dissolved`);
         deltas.push({ code: bloc.members[0], label: `${bloc.short} Dissolved`, dir: 'event' });
+      }
+    });
+
+    // 3b. union updates (bloc -> confederation -> federation)
+    const unionEvents = [];
+    state.unions = state.unions || [];
+    const resolveAll = (a) => [...new Set(arr(a).map((c) => G.resolveCode(c)).filter((c) => c && c !== 'ATA'))];
+    const freeFor = (c, u) => { const e = G.unionOf(c, state); return !e || e === u; };
+    const stageIdx = (st) => G.STAGES.indexOf(st);
+    arr(r.unionUpdates).forEach((x) => {
+      if (!x || typeof x !== 'object') return;
+      const action = String(x.action || 'update').toLowerCase();
+      const id = String(x.id || x.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+      let u = state.unions.find((y) => y.id === id || (x.name && y.name.toLowerCase() === String(x.name).toLowerCase()));
+      const asked = G.STAGES.includes(String(x.stage).toLowerCase()) ? String(x.stage).toLowerCase() : null;
+      if (action === 'create' && !u) {
+        const members = resolveAll(x.members).filter((c) => freeFor(c, null));
+        if (members.length < 2 || !id) return;
+        let stage = asked && asked !== 'federation' ? asked : 'bloc';
+        let integ = U.clamp(U.num(x.integration, G.STAGE_MIN[stage] + 10), 0, 69);
+        integ = Math.max(integ, G.STAGE_MIN[stage]);
+        stage = G.stageForIntegration(integ);
+        const lead = G.resolveCode(x.leader || x.leaderCountry);
+        u = { id, name: txt(x.name || id, 60), short: txt(x.short || (String(x.name || id).length <= 16 ? x.name || id : id), 20), stage, integration: Math.round(integ),
+          color: G.nextUnionColor(state), leaderCountry: lead && members.includes(lead) ? lead : (members.includes(P) ? P : members[0]),
+          members, founded: periodLabel, desc: txt(x.description, 300), combinedGDP: 0, combinedMilitary: 0 };
+        state.unions.push(u);
+        unionEvents.push(`${u.name} founded as a ${G.STAGE_LABEL[stage].toLowerCase()}`);
+        deltas.push({ code: u.leaderCountry, label: `Union Formed: ${u.short}`, dir: 'event' });
+        members.forEach((c) => note(c, `Founding member of the ${u.name}.`));
+        return;
+      }
+      if (!u) return;
+      if (action === 'dissolve') {
+        state.unions = state.unions.filter((y) => y !== u);
+        unionEvents.push(`${u.name} dissolved`);
+        deltas.push({ code: u.leaderCountry, label: `Union Dissolved: ${u.short}`, dir: 'event' });
+        u.members.forEach((c) => note(c, `The ${u.name} was dissolved.`));
+        return;
+      }
+      if (x.name && id === u.id && String(x.name).toLowerCase() !== u.name.toLowerCase()) u.name = txt(x.name, 60);
+      const added = resolveAll(x.addMembers || (action === 'join' ? x.members : [])).filter((c) => !u.members.includes(c) && freeFor(c, u));
+      added.forEach((c) => { u.members.push(c); note(c, `Joined the ${u.name}.`); deltas.push({ code: c, label: `Union Joined: ${u.short}`, dir: 'event' }); });
+      if (added.length) unionEvents.push(`${added.map((c) => state.nations[c].name).join(', ')} joined the ${u.name}`);
+      const removed = resolveAll(x.removeMembers || (action === 'leave' ? x.members : [])).filter((c) => u.members.includes(c));
+      removed.forEach((c) => { u.members = u.members.filter((m) => m !== c); note(c, `Left the ${u.name}.`); deltas.push({ code: c, label: `Union Left: ${u.short}`, dir: 'event' }); });
+      if (removed.length) unionEvents.push(`${removed.map((c) => state.nations[c].name).join(', ')} left the ${u.name}`);
+      const lead = G.resolveCode(x.leader || x.leaderCountry);
+      if (lead && lead !== u.leaderCountry && u.members.includes(lead)) { u.leaderCountry = lead; unionEvents.push(`${state.nations[lead].name} took over leadership of the ${u.name}`); }
+      let delta = 0;
+      if (Number.isFinite(+x.integrationDelta) && x.integrationDelta !== null && x.integrationDelta !== '') delta = +x.integrationDelta;
+      else if (Number.isFinite(+x.integration) && x.integration !== null && x.integration !== '') delta = +x.integration - u.integration;
+      delta = U.clamp(delta, -25 * k, 25 * k);
+      const oldInt = u.integration;
+      u.integration = Math.round(U.clamp(u.integration + delta, 0, 100));
+      if (Math.abs(u.integration - oldInt) >= 4) unionEvents.push(`${u.name}: integration ${oldInt}% → ${u.integration}%`);
+      const cur = stageIdx(u.stage);
+      if (asked && stageIdx(asked) > cur) {
+        const up = G.STAGES[cur + 1];
+        if (u.integration >= G.STAGE_MIN[up]) {
+          u.stage = up;
+          unionEvents.push(`${u.name} advanced to a ${G.STAGE_LABEL[up].toLowerCase()}`);
+          deltas.push({ code: u.leaderCountry, label: `Union Stage: ${u.short} → ${G.STAGE_LABEL[up]}`, dir: 'event' });
+          u.members.forEach((c) => note(c, `The ${u.name} became a ${G.STAGE_LABEL[up].toLowerCase()}.`));
+        }
+      } else if (asked && stageIdx(asked) < cur) {
+        u.stage = asked;
+        unionEvents.push(`${u.name} was downgraded to a ${G.STAGE_LABEL[asked].toLowerCase()}`);
+        deltas.push({ code: u.leaderCountry, label: `Union Stage: ${u.short} → ${G.STAGE_LABEL[asked]}`, dir: 'event' });
+      }
+      while (stageIdx(u.stage) > 0 && u.integration < G.STAGE_MIN[u.stage] - 10) {
+        u.stage = G.STAGES[stageIdx(u.stage) - 1];
+        unionEvents.push(`${u.name} slipped back to a ${G.STAGE_LABEL[u.stage].toLowerCase()}`);
       }
     });
 
@@ -172,15 +266,24 @@
         cn.name = newName;
         cn.formal = newName;
         cn.customFlag = true;
-        // a federation bloc records the union and colours it on the map
-        const fid = 'FED' + U.uid().slice(0, 4).toUpperCase();
-        state.blocs.unshift({ id: fid, name: newName, short: newName.length <= 18 ? newName : fid, type: 'federation', color: core === P ? '#e8b84a' : G.nextCustomColor(state),
-          members: codes, custom: true, founded: periodLabel, desc: txt(t.description, 300) || 'Unified state' });
+        // a federation-stage union records the merger and colours it on the map
+        let eu = state.unions.find((x) => codes.some((c) => x.members.includes(c)));
+        if (eu) {
+          codes.forEach((c) => { if (!eu.members.includes(c) && freeFor(c, eu)) eu.members.push(c); });
+          eu.name = newName; eu.stage = 'federation'; eu.integration = Math.max(eu.integration, 85);
+          if (eu.members.includes(core)) eu.leaderCountry = core;
+        } else {
+          state.unions.push({ id: 'FED' + U.uid().slice(0, 4).toUpperCase(), name: newName, short: newName.length <= 18 ? newName : 'FED', stage: 'federation', integration: 90,
+            color: G.nextUnionColor(state), leaderCountry: core, members: codes.filter((c) => freeFor(c, null)), founded: periodLabel,
+            desc: txt(t.description, 300) || 'Unified state', combinedGDP: 0, combinedMilitary: 0 });
+        }
         note(core, txt(t.description, 200) || `Proclaimed the ${newName}, uniting ${codes.map((c) => state.nations[c].originalName || state.nations[c].name).join(', ')}.`);
         deltas.push({ code: core, label: `Union Formed: ${newName}`, dir: 'event' });
         terrEvents.push(txt(t.description, 300) || `${newName} proclaimed`);
       }
     });
+
+    G.refreshUnions(state);
 
     // 5. tensions
     const tens = arr(r.tensions).filter((t) => t && t.title).map((t) => ({
@@ -195,7 +298,22 @@
       outcome: ['success', 'partial', 'failed', 'backfired'].includes(String(o?.outcome).toLowerCase()) ? String(o.outcome).toLowerCase() : 'partial',
       explanation: txt(o?.explanation, 600),
     }));
-    const headlines = arr(r.headlines).filter((h) => h && h.title).slice(0, 12).map((h) => ({
+    const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const orderKeys = orders.map((o) => norm(o.text).slice(0, 36)).filter((k) => k.length >= 12);
+    const seenOutcome = new Set();
+    for (let i = outcomes.length - 1; i >= 0; i--) {
+      const key = norm(outcomes[i].order).slice(0, 60);
+      if (seenOutcome.has(key)) outcomes.splice(i, 1); else seenOutcome.add(key);
+    }
+    const seenHead = new Set();
+    const headlines = arr(r.headlines).filter((h) => {
+      if (!h || !h.title) return false;
+      const t = norm(h.title);
+      if (seenHead.has(t)) return false;
+      seenHead.add(t);
+      const full = norm(h.title + ' ' + h.body);
+      return !orderKeys.some((k) => full.includes(k));
+    }).slice(0, 12).map((h) => ({
       type: ['breaking', 'cable', 'economy', 'military', 'domestic', 'world'].includes(String(h.type).toLowerCase()) ? String(h.type).toLowerCase() : 'world',
       title: txt(h.title, 200), body: txt(h.body, 600), nations: arr(h.nations).map((c) => G.resolveCode(c)).filter(Boolean),
     }));
@@ -204,7 +322,7 @@
       turn, dateLabel: periodLabel, engine: engineLabel,
       summary: txt(r.turnSummary || r.summary || 'The period passed without a detailed report.', 6000),
       orders: orders.map((o) => ({ cat: o.cat, text: o.text })),
-      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents,
+      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents,
       playerDelta: { gdp: after.gdp - before.gdp, stab: after.stab - before.stab, mil: after.mil - before.mil, approval: after.approval - before.approval, influence: after.influence - before.influence },
     };
     state.chronicle.push(entry);
@@ -224,7 +342,7 @@
     const P = state.playerCode;
     const pn = state.nations[P];
     const inf = state.player.influence;
-    const out = { orderOutcomes: [], headlines: [], nationUpdates: [], blocUpdates: [], territorialChanges: [], player: { stability: 0, gdpPct: 0, military: 0, approval: 0, influence: 0 } };
+    const out = { orderOutcomes: [], headlines: [], nationUpdates: [], blocUpdates: [], unionUpdates: [], territorialChanges: [], player: { stability: 0, gdpPct: 0, military: 0, approval: 0, influence: 0 } };
     const upd = {};
     const nu = (c) => (upd[c] = upd[c] || { code: c, stability: 0, gdpPct: 0, military: 0, relation: 0 });
     const named = (text) => Object.values(state.nations).filter((n) => n.id !== P && n.playable && n.name.length > 3 && text.toLowerCase().includes(n.name.toLowerCase())).map((n) => n.id);
@@ -246,10 +364,22 @@
       if (o.cat === 'diplomacy') {
         targets.forEach((c) => { nu(c).relation += Math.round(U.rand(6, 16) * m); });
         out.player.influence += Math.round(3 * m);
-        if (/union|unif|merge|federat|confedera/.test(t) && tgt && outcome === 'success' && state.nations[tgt].rel > 70 && Math.random() < 0.35) {
-          out.blocUpdates.push({ action: 'create', id: (pn.name.slice(0, 3) + state.nations[tgt].name.slice(0, 3)).toUpperCase(), name: `${pn.name}–${state.nations[tgt].name} Union`, type: 'confederation', members: [P, tgt], description: 'A new confederal union with joint institutions.' });
-          why = 'Long-standing goodwill allowed leaders to sign a confederal treaty.';
-        } else why = outcome === 'success' ? 'Counterparts welcomed the initiative and signed a framework.' : outcome === 'partial' ? 'Talks opened but key issues remain unresolved.' : 'Counterparts were unconvinced; domestic critics called it naive.';
+        const pu = G.playerUnion(state);
+        const ok = outcome === 'success';
+        if (pu && /summit|integrat|harmoni|deepen/.test(t)) {
+          out.unionUpdates.push({ action: 'update', id: pu.id, integrationDelta: Math.round(U.rand(3, 9) * m) });
+          why = ok ? 'The integration summit produced joint working groups and a shared timetable.' : 'Member governments disagreed on pace and sovereignty red lines.';
+        } else if (pu && /federat|constitution/.test(t)) {
+          const ready = ok && pu.stage === 'confederation' && pu.integration >= G.STAGE_MIN.federation;
+          out.unionUpdates.push({ action: 'update', id: pu.id, stage: ready ? 'federation' : undefined, integrationDelta: ready ? 6 : (ok ? 4 : -3) });
+          why = ready ? 'Ratification succeeded; the member states merged their institutions into one federation.' : 'A constitutional convention opened, but several members want more time.';
+        } else if (pu && tgt && /invite|join|accession|welcome|bloc|union/.test(t)) {
+          if (ok && state.nations[tgt].rel > 40) out.unionUpdates.push({ action: 'update', id: pu.id, addMembers: [tgt], integrationDelta: -2 });
+          why = ok && state.nations[tgt].rel > 40 ? 'The invitation was accepted after a short accession process.' : 'The invitation was received politely but not accepted.';
+        } else if (!pu && /union|unif|merge|federat|confedera|bloc/.test(t) && tgt && ok && state.nations[tgt].rel > 60 && Math.random() < 0.5) {
+          out.unionUpdates.push({ action: 'create', id: (pn.name.slice(0, 3) + state.nations[tgt].name.slice(0, 3)).toUpperCase(), name: `${pn.name}–${state.nations[tgt].name} Union`, stage: 'bloc', members: [P, tgt], integration: 15, leader: P, description: 'A new trade and defense bloc with joint institutions.' });
+          why = 'Long-standing goodwill allowed leaders to sign a founding treaty.';
+        } else why = ok ? 'Counterparts welcomed the initiative and signed a framework.' : outcome === 'partial' ? 'Talks opened but key issues remain unresolved.' : 'Counterparts were unconvinced; domestic critics called it naive.';
       } else if (o.cat === 'economy') {
         if (/sanction|embargo|tariff/.test(t)) {
           targets.forEach((c) => { nu(c).relation -= Math.round(U.rand(12, 25)); nu(c).gdpPct -= +U.rand(0.5, 2.5).toFixed(1); });
@@ -275,7 +405,6 @@
         why = m > 0 ? 'The reform passed and polls ticked upward.' : 'Opposition factions blocked parts of the legislation.';
       }
       out.orderOutcomes.push({ order: o.text.slice(0, 140), category: o.cat, outcome, explanation: why });
-      out.headlines.push({ type: o.cat === 'military' ? 'military' : o.cat === 'economy' ? 'economy' : o.cat === 'domestic' ? 'domestic' : 'world', title: `${pn.name}: ${o.text.slice(0, 70)}${o.text.length > 70 ? '…' : ''}`, body: why, nations: [P, ...targets] });
     });
 
     // world events

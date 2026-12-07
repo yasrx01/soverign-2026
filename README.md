@@ -23,6 +23,18 @@ You can also double-click `index.html`, since the map data is bundled as a scrip
 
 Click **Test Connection** before you play. API keys are stored only in your browser's `localStorage`.
 
+## Default API key
+To preload your own Gemini key, copy `js/local-config.example.js` to `js/local-config.js` and fill it in. That file is gitignored, so the key is never committed. A key saved in Settings takes priority.
+
+## Unions
+The **Union** tab tracks deep integration in three stages: Bloc (0-34%), Confederation (35-69%) and Federation (70%+). The AI reports changes in `unionUpdates`. A stage can advance by one step per turn and only once the integration threshold is met. Federation-stage members are drawn with dashed internal borders under one union name.
+
+## Leader chat
+In any nation's Dossier, press **Speak with Leader** (or pick a minister) to open a 1-on-1 chat. The figure replies in character, a Trust meter (-10 to +10) tracks their attitude, and once a head of state or government agrees concrete terms you can press **Send Negotiated Deal to Orders**. Talks held this turn are also sent to the turn simulation, and the trust you build nudges that nation's relations when the turn resolves.
+
+## Gemini models
+The default is `gemini-flash-latest`. If a model returns 503/429/404 the game retries, then answers from the next available model and says so in a toast. Google retires old model names for new accounts, so pick a current one in Settings if you see a 404.
+
 ## Files
 
 ```
@@ -35,6 +47,7 @@ js/map.js           Leaflet map + 3 overlays + legend
 js/ai.js            Gemini / OpenRouter / Ollama adapters, prompt builder, tolerant JSON parser
 js/engine.js        turn resolution, validation & clamping, offline simulator
 js/ui.js            top bar, dossier, command console, chronicle, modals
+js/chat.js          1-on-1 leader chat drawer and deal handoff
 vendor/leaflet/     Leaflet 1.9.4
 ```
 

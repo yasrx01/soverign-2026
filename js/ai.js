@@ -6,7 +6,7 @@
 
   AI.defaults = {
     provider: 'gemini',
-    gemini: { key: '', model: 'gemini-2.5-flash' },
+    gemini: { key: '', model: 'gemini-flash-latest' },
     openrouter: { key: '', model: 'deepseek/deepseek-r1:free' },
     ollama: { endpoint: 'http://localhost:11434', model: 'qwen2.5:14b' },
     temperature: 0.8,
@@ -18,6 +18,9 @@
     let s = {};
     try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { s = {}; }
     const d = AI.defaults;
+    if (s.gemini && s.gemini.model === 'gemini-2.5-flash') delete s.gemini.model;
+    const lk = (window.S26_LOCAL && window.S26_LOCAL.geminiKey) || '';
+    if (lk && !(s.gemini && s.gemini.key)) s.gemini = { ...s.gemini, key: lk };
     return { ...d, ...s, gemini: { ...d.gemini, ...s.gemini }, openrouter: { ...d.openrouter, ...s.openrouter }, ollama: { ...d.ollama, ...s.ollama } };
   };
   AI.settings = AI.load();
@@ -60,7 +63,7 @@
       const body = {
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [{ text: user }] }],
-        generationConfig: { temperature: s.temperature, maxOutputTokens: maxTokens || 16384 },
+        generationConfig: { temperature: s.temperature, maxOutputTokens: maxTokens || 32768 },
       };
       if (json && s.jsonMode) body.generationConfig.responseMimeType = 'application/json';
       const res = await fetchWithTimeout(url, {
@@ -124,10 +127,39 @@
     },
   };
 
+  const RETRYABLE = /HTTP (429|500|502|503|504)/;
+  const GEMINI_ALTS = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
+  const sleep = (ms, signal) => new Promise((res, rej) => {
+    const t = setTimeout(res, ms);
+    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('Cancelled by user.')); });
+  });
+
   AI.call = async (system, user, opts = {}, s = AI.settings) => {
     const fn = providers[s.provider];
     if (!fn) throw new Error('No AI provider selected.');
-    return fn(s, system, user, { json: true, ...opts });
+    const note = opts.onNote || (() => {});
+    const attempt = async (cfg, tries = 2) => {
+      let last;
+      for (let i = 0; i < tries; i++) {
+        try { return await fn(cfg, system, user, { json: true, ...opts }); }
+        catch (e) {
+          last = e;
+          if (/Cancelled|timed out/.test(e.message) || !RETRYABLE.test(e.message)) throw e;
+          if (i < tries - 1) { note(`${e.message.slice(0, 100)} Retrying in ${(i + 1) * 3}s…`); await sleep((i + 1) * 3000, opts.signal); }
+        }
+      }
+      throw last;
+    };
+    try { return await attempt(s); } catch (e) {
+      if (s.provider === 'gemini' && /HTTP (404|429|500|502|503|504)/.test(e.message)) {
+        for (const alt of GEMINI_ALTS.filter((m) => m !== s.gemini.model)) {
+          note(`${s.gemini.model} unavailable. Trying ${alt}…`);
+          try { const r = await attempt({ ...s, gemini: { ...s.gemini, model: alt } }, 2); note(`Answered by ${alt}.`); AI.lastModelUsed = alt; return r; }
+          catch (e2) { if (/Cancelled/.test(e2.message)) throw e2; note(`${alt}: ${e2.message.slice(0, 90)}`); }
+        }
+      }
+      throw e;
+    }
   };
 
   // Tolerant JSON extraction (strips <think> blocks, code fences, trailing commas)
@@ -183,6 +215,7 @@ PRINCIPLES
 - Scale matters. Effects should be proportional to the power of the actors. A quarterly turn is 3 months: changes are incremental. A yearly turn allows larger shifts.
 - The world moves on its own. Include 3-6 significant developments not caused by the player (elections, conflicts escalating or cooling, economic shocks, leadership changes, disasters, summits), consistent with ongoing tensions.
 - Unions and territory. Voluntary mergers, confederations or annexations happen only when realistically justified (e.g. after referendums, negotiated treaties, or decisive military outcomes). Report them via territorialChanges / blocUpdates so the map updates.
+- Union ladder. Deep integration moves through three stages: "bloc" (integration 0-34: trade/defense coordination, sovereignty untouched), "confederation" (35-69: shared institutions, joint foreign and defense policy, members keep their own governments), "federation" (70-100: a single constitutional state; members become provinces). Integration rises slowly (typically +3..+10 per quarterly turn, up to +25 yearly) through summits, treaties, shared currency, joint commands and referendums, and falls after crises, nationalist backlash, leadership changes, or coercion. A stage can advance by at most ONE step per turn and only if integration already meets the stage threshold. Neighbours, rival powers and members' domestic factions react realistically (sanctions on the union, EU-style legal fights, referendum losses, withdrawal threats, annexation pressure from rivals). Smaller members of a union led by a stronger country usually demand concessions.
 - Use ONLY ISO3 codes from the provided nation list. Never invent codes.
 
 MAGNITUDE GUIDE (per turn, deltas not absolute values)
@@ -200,15 +233,17 @@ OUTPUT: Respond with ONE valid JSON object only. No markdown, no commentary outs
   "player": { "stability": 0, "gdpPct": 0, "military": 0, "approval": 0, "influence": 0 },
   "nationUpdates": [ { "code": "ISO3", "stability": 0, "gdpPct": 0, "military": 0, "relation": 0, "headOfState": null, "headOfGovernment": null, "government": null, "event": "short dossier note of what happened to this nation" } ],
   "blocUpdates": [ { "action": "create|join|leave|dissolve", "id": "SHORT_ID", "name": "Full name", "type": "military alliance|economic union|confederation|customs union|forum", "members": ["ISO3"], "description": "1 sentence" } ],
+  "unionUpdates": [ { "action": "create|update|dissolve", "id": "SHORT_ID (existing id for update/dissolve)", "name": "Full union name", "stage": "bloc|confederation|federation", "integrationDelta": 0, "leader": "ISO3", "members": ["ISO3 (create only)"], "addMembers": ["ISO3"], "removeMembers": ["ISO3"], "description": "1 sentence" } ],
   "territorialChanges": [ { "type": "annex|cede|independence|merge", "codes": ["ISO3"], "to": "ISO3", "newName": "name of unified state (merge only)", "description": "1 sentence" } ],
   "tensions": [ { "title": "existing or new tension", "parties": ["ISO3"], "severity": 0, "status": "new|escalating|ongoing|de-escalating|resolved", "desc": "1 sentence" } ],
   "advisorBriefing": "One paragraph from the player's chief of staff: warnings, opportunities and suggested priorities for next turn."
 }
 Rules for fields:
 - orderOutcomes: exactly one entry per player order (if no orders, an empty array).
-- headlines: 5-9 items; include at least 2 of type "cable" (confidential diplomatic cables written as terse intelligence prose, e.g. "FROM: EMBASSY ANKARA — ...").
+- headlines: world news only. NEVER restate, summarise or echo the player's own orders in headlines or cables: orders are reported solely in orderOutcomes. A headline may report a foreign or domestic REACTION to an order, worded differently. 5-9 items; include at least 2 of type "cable" (a cable's title must be a short descriptive subject such as "Cable: Tehran reassesses its Caucasus posture", never just "CABLE") (confidential diplomatic cables written as terse intelligence prose, e.g. "FROM: EMBASSY ANKARA — ...").
 - nationUpdates: 4-15 nations meaningfully affected. Omit fields that don't change, or use 0/null. "relation" is the change in that nation's attitude toward the player.
 - blocUpdates: for "join"/"leave", members = the joining/leaving nations and id = existing bloc id. For "create", give a new short id and all founding members. Empty array if nothing changes.
+- unionUpdates: this is how deep unions evolve. "create" founds a new union (2+ members, stage "bloc" or "confederation", with a starting "integrationDelta" meaning the initial integration value). "update" adjusts an existing union by id: integrationDelta (-25..+25), a one-step stage upgrade or any downgrade via "stage", "addMembers"/"removeMembers", leadership change via "leader". "dissolve" ends it. Always include an update for the player's union when the player's orders or world events affect it, and for other unions that meaningfully change. Use blocUpdates only for ordinary alliances and forums, unionUpdates for real integration projects. Empty array if nothing changes. A union created at "federation" stage is not allowed: reach it via update, or via a territorialChanges "merge".
 - territorialChanges: "annex"/"cede": codes are transferred to "to". "independence": codes become sovereign again. "merge": codes unify into one state; first code (or the player's code if included) becomes the core and newName is the unified state's name. Empty array if nothing changes.
 - tensions: return the FULL updated list of the most important (max 12) world tensions, with resolved ones omitted.`;
 
@@ -248,7 +283,12 @@ Rules for fields:
       .map((n) => `${n.id}:${n.name}${G.ownerOf(n.id) !== n.id ? '>' + G.ownerOf(n.id) : ''}(s${Math.round(n.stab)},r${Math.round(n.rel)})`).join(' ');
 
     const blocs = state.blocs.map((b) => `${b.id} "${b.name}" (${b.type}${b.custom ? ', formed in-game' : ''}): ${b.members.join(' ')}`).join('\n');
+    const unions = (state.unions || []).length
+      ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; combined GDP $${Math.round(u.combinedGDP)}bn, military ${Math.round(u.combinedMilitary)}`).join('\n')
+      : '(none yet)';
+    const pu = G.playerUnion(state);
     const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
+    const talks = S26.Chat ? S26.Chat.promptBlock(state) : '';
     const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
     const ordersBlock = orders.length
       ? orders.map((o, i) => `${i + 1}. [${o.cat.toUpperCase()}] ${o.text}`).join('\n')
@@ -276,10 +316,14 @@ ${allCodes}
 BLOCS & ALLIANCES
 ${blocs}
 
+UNIONS (deep integration projects; stages bloc < confederation < federation)
+${unions}
+${pu ? 'The player belongs to the union ' + pu.id + '.' : 'The player does not belong to any union.'}
+
 ACTIVE TENSIONS
 ${tensions}
 
-RECENT HISTORY
+${talks ? `PERSONAL DIPLOMATIC TALKS HELD BY THE PLAYER THIS TURN (private conversations with foreign figures; both governments know what was said. Honour real commitments and agreed terms, and weigh threats, promises and tone as signals that move relations. Words alone do not execute an action unless it is also a player order.)\n${talks}\n\n` : ''}RECENT HISTORY
 ${history || '(Campaign begins.)'}
 
 ${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Respond with the JSON object only.`;

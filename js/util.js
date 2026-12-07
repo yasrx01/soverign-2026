@@ -50,13 +50,17 @@
     return `<div class="emblem ${cls}">${letters}</div>`;
   };
 
-  U.toast = (msg, kind = '') => {
+  U.toast = (msg, kind = '', ms) => {
     const el = document.createElement('div');
     el.className = 'toast ' + kind;
     el.textContent = msg;
+    el.title = 'Click to dismiss';
+    el.style.cursor = 'pointer';
+    const life = ms || (kind === 'err' ? 15000 : 4200);
+    const kill = () => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); };
+    el.onclick = kill;
     U.$('#toasts').appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, 4200);
-    setTimeout(() => el.remove(), 4600);
+    setTimeout(kill, life);
   };
 
   U.paragraphs = (text) => String(text || '').split(/\n{1,}/).map((p) => p.trim()).filter(Boolean)

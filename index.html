@@ -33,8 +33,21 @@
 
   <!-- ============ MAIN LAYOUT ============ -->
   <main id="layout">
-    <!-- Chronicle -->
-    <aside id="left" class="panel">
+    <!-- Full-bleed map -->
+    <section id="mapwrap">
+      <div id="map"></div>
+      <div class="map-overlay-switch seg" id="overlay-switch">
+        <button data-o="sovereignty" class="on">Sovereignty &amp; Blocs</button>
+        <button data-o="stability">Stability</button>
+        <button data-o="relations">Relations</button>
+      </div>
+      <div class="map-legend" id="legend"></div>
+      <div class="map-hover" id="hovercard"></div>
+    </section>
+
+    <!-- Floating chronicle -->
+    <aside id="left" class="panel float">
+      <button class="panel-toggle" id="toggle-left" title="Show / hide the World Chronicle" aria-label="Toggle World Chronicle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="panel-head">
         <h2>World Chronicle</h2>
         <div class="seg small" id="chron-filter">
@@ -47,29 +60,22 @@
       <div class="panel-body" id="chronicle"></div>
     </aside>
 
-    <!-- Map -->
-    <section id="mapwrap">
-      <div id="map"></div>
-      <div class="map-overlay-switch seg" id="overlay-switch">
-        <button data-o="sovereignty" class="on">Sovereignty &amp; Blocs</button>
-        <button data-o="stability">Stability &amp; Unrest</button>
-        <button data-o="relations">Relations</button>
-      </div>
-      <div class="map-legend" id="legend"></div>
-      <div class="map-hover" id="hovercard"></div>
-    </section>
-
-    <!-- Right column -->
-    <aside id="right" class="panel">
+    <!-- Floating command column -->
+    <aside id="right" class="panel float">
+      <button class="panel-toggle" id="toggle-right" title="Show / hide the command panel" aria-label="Toggle command panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="tabs" id="right-tabs">
         <button data-t="command" class="on">Command</button>
         <button data-t="dossier">Dossier</button>
+        <button data-t="union">Union</button>
         <button data-t="world">World</button>
       </div>
       <div class="tab-panel on" id="tab-command"></div>
       <div class="tab-panel" id="tab-dossier"></div>
+      <div class="tab-panel" id="tab-union"></div>
       <div class="tab-panel" id="tab-world"></div>
     </aside>
+    <!-- Diplomatic chat drawer -->
+    <aside id="chat-drawer" aria-label="Diplomatic chat"></aside>
   </main>
 
   <footer id="ticker">
@@ -147,6 +153,9 @@
           <label class="field-label" for="s-gem-model">Model</label>
           <input id="s-gem-model" class="input mono" list="gem-models" />
           <datalist id="gem-models">
+            <option value="gemini-flash-latest"></option>
+            <option value="gemini-3.5-flash"></option>
+            <option value="gemini-3.1-flash-lite"></option>
             <option value="gemini-2.5-flash"></option>
             <option value="gemini-2.5-pro"></option>
             <option value="gemini-2.5-flash-lite"></option>
@@ -239,9 +248,11 @@
   <script src="js/util.js"></script>
   <script src="js/state.js"></script>
   <script src="js/map.js"></script>
+  <script src="js/local-config.js" onerror="void 0"></script>
   <script src="js/ai.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/chat.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

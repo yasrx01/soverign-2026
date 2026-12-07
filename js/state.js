@@ -47,18 +47,34 @@
     return Math.round(U.clamp(rel, -100, 100));
   }
 
+  // real incumbent leader of a nation at the 1 Jan 2026 start
+  G.incumbent = (code) => {
+    const b = S26.BASE[code];
+    if (!b) return { name: '', title: '', raw: '' };
+    const royal = /King|Queen|Emperor|Emir|Sultan|Prince|Grand Duke|Pope|Co-Prince|Captains Regent|Head of State|Governor/.test(b.hos);
+    const parl = /parliamentary/i.test(b.gov) && !/semi-presidential|presidential/i.test(b.gov);
+    const useHog = b.hog && (royal || parl);
+    const raw = useHog ? b.hog : b.hos;
+    const m = /^(Prime Minister|PM|Chancellor|President of the Council|Head of Government|Minister of State|Premier|President|King|Queen|Emperor|Emir|Sultan|Prince|Pope|Supreme Leader|Col\.|Gen\.)\s+(.*)$/.exec(raw);
+    const title = m ? ({ PM: 'Prime Minister' }[m[1]] || m[1]) : '';
+    const name = (m ? m[2] : raw).replace(/\s*\(.*\)\s*$/, '');
+    return { name, title, raw };
+  };
+
   G.newCampaign = function ({ player, leaderName, title, vision, pace }) {
     const state = {
       version: VERSION,
       id: U.uid(),
       created: new Date().toISOString(),
-      meta: { leaderName: leaderName || 'The Leader', title: title || 'President', vision: vision || '', pace: pace === 'yearly' ? 'yearly' : 'quarterly' },
+      meta: { leaderName: leaderName || G.incumbent(player).name || 'The Leader', title: title || 'President', vision: vision || '', pace: pace === 'yearly' ? 'yearly' : 'quarterly' },
       playerCode: player,
       player: { approval: 55, influence: 40 },
       date: { year: 2026, q: 1 },
       turn: 1,
       nations: {},
       blocs: U.deep(S26.BLOCS),
+      unions: [],
+      chats: {},
       tensions: U.deep(S26.TENSIONS).map((t) => ({ ...t, status: 'ongoing' })),
       chronicle: [],
       advisor: '',
@@ -92,12 +108,45 @@
     const pn = state.nations[player];
     state.player.approval = Math.round(U.clamp(pn.stab * 0.8 + 8, 25, 75));
     state.player.influence = Math.round(U.clamp(8 * Math.log10(pn.gdp + 1) + pn.mil * 0.35, 5, 95));
-    pn.events.push({ turn: 1, date: G.dateLabel(state), text: `${state.meta.title} ${state.meta.leaderName} assumes command.` });
+    const prev = S26.BASE[player] ? S26.BASE[player].hos : '';
+    pn.events.push({ turn: 1, date: G.dateLabel(state), text: `${state.meta.title} ${state.meta.leaderName} assumes command${prev && !prev.includes(state.meta.leaderName) ? ' (the incumbent at scenario start was ' + prev + ')' : ''}.` });
     pn.hos = state.meta.title + ' ' + state.meta.leaderName;
     if (pn.hog && /PM|Prime|Chancellor|Premier/.test(state.meta.title)) { pn.hog = pn.hos; pn.hos = S26.BASE[player]?.hos || pn.hos; }
     G.state = state;
     return state;
   };
+
+  // ---------- unions ----------
+  const UNION_COLORS = ['#86b4cc', '#b79fd4', '#8fc4a2', '#d3a981', '#c98f9f', '#a3b58c', '#8fa4d4', '#d4c482'];
+  G.STAGES = ['bloc', 'confederation', 'federation'];
+  G.STAGE_MIN = { bloc: 0, confederation: 35, federation: 70 };
+  G.STAGE_LABEL = { bloc: 'Bloc', confederation: 'Confederation', federation: 'Federation' };
+  G.stageForIntegration = (i) => (i >= G.STAGE_MIN.federation ? 'federation' : i >= G.STAGE_MIN.confederation ? 'confederation' : 'bloc');
+  G.nextUnionColor = (state = G.state) => {
+    const used = new Set((state.unions || []).map((u) => u.color));
+    return UNION_COLORS.find((c) => !used.has(c)) || UNION_COLORS[(state.unions || []).length % UNION_COLORS.length];
+  };
+  G.unionOf = (code, state = G.state) => {
+    const us = state.unions || [];
+    if (!us.length) return null;
+    const o = G.ownerOf(code, state);
+    return us.find((u) => u.members.includes(o)) || us.find((u) => u.members.includes(code)) || null;
+  };
+  G.playerUnion = (state = G.state) => G.unionOf(state.playerCode, state);
+  G.refreshUnions = (state = G.state) => {
+    state.unions = (state.unions || []).filter((u) => u.members.length >= 2);
+    state.unions.forEach((u) => {
+      if (!u.members.includes(u.leaderCountry)) u.leaderCountry = u.members[0];
+      const owners = [...new Set(u.members.map((m) => G.ownerOf(m, state)))];
+      const eff = owners.map((o) => ({ o, e: G.effective(o, state) }));
+      const lead = G.ownerOf(u.leaderCountry, state);
+      const leadMil = eff.find((x) => x.o === lead)?.e.mil || 0;
+      u.combinedGDP = eff.reduce((a, x) => a + x.e.gdp, 0);
+      u.combinedPop = eff.reduce((a, x) => a + x.e.pop, 0);
+      u.combinedMilitary = U.clamp(leadMil + 0.5 * eff.filter((x) => x.o !== lead).reduce((a, x) => a + x.e.mil, 0), 0, 100);
+    });
+  };
+  G.normalize = (s) => { if (s) { s.unions = Array.isArray(s.unions) ? s.unions : []; s.chats = s.chats && typeof s.chats === 'object' ? s.chats : {}; G.refreshUnions(s); } return s; };
 
   // ---------- derived ----------
   function blocIds(state, code) { return state.blocs.filter((b) => b.members.includes(code)).map((b) => b.id); }
@@ -182,7 +231,7 @@
   G.undo = () => {
     const raw = localStorage.getItem(PREV_KEY);
     if (!raw) return false;
-    G.state = JSON.parse(raw);
+    G.state = G.normalize(JSON.parse(raw));
     localStorage.removeItem(PREV_KEY);
     G.save();
     return true;
@@ -191,7 +240,7 @@
   G.loadSave = () => {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    try { const s = JSON.parse(raw); if (G.validate(s)) { G.state = s; return s; } } catch (e) { /* fallthrough */ }
+    try { const s = JSON.parse(raw); if (G.validate(s)) { G.state = G.normalize(s); return s; } } catch (e) { /* fallthrough */ }
     return null;
   };
   G.validate = (s) => !!(s && s.version && s.playerCode && s.nations && s.nations[s.playerCode] && Array.isArray(s.blocs) && s.meta);
@@ -205,7 +254,7 @@
     const s = obj.state || obj;
     if (!G.validate(s)) throw new Error('This file is not a valid SOVEREIGN 2026 campaign.');
     s.id = U.uid(); // a branched timeline
-    G.state = s;
+    G.state = G.normalize(s);
     localStorage.removeItem(PREV_KEY);
     G.save();
     return s;

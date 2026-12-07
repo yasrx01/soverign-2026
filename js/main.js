@@ -7,6 +7,7 @@
       return;
     }
     UI.bind();
+    UI.initPanels();
     UI.renderAIPill();
     M.init();
     if (G.loadSave()) {

@@ -422,3 +422,73 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .chat-log { min-height: 170px; }
 .chat-deal .dx { max-height: 96px; overflow-y: auto; }
 .chat-deal { flex: none; }
+
+/* ---------- timelapse calendar ---------- */
+#timelapse { position: fixed; inset: 0; z-index: 1900; display: none; align-items: center; justify-content: center; background: rgba(12, 16, 23, .55); backdrop-filter: blur(3px); cursor: pointer; }
+#timelapse.on { display: flex; animation: tin .25s ease-out; }
+.tl-card { width: min(560px, calc(100vw - 40px)); text-align: center; background: rgba(23, 29, 39, .96); border: 1px solid var(--line-2); border-radius: 18px; padding: 26px 30px 20px; box-shadow: 0 24px 70px rgba(6, 9, 14, .55); }
+.tl-eyebrow { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.tl-date { font-size: 38px; font-weight: 600; letter-spacing: .02em; margin: 6px 0 16px; font-variant-numeric: tabular-nums; }
+.tl-track { position: relative; height: 6px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.tl-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, var(--accent), var(--gold)); border-radius: 4px; }
+.tl-track b { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(211, 218, 230, .28); }
+.tl-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
+.tl-head { min-height: 54px; margin-top: 18px; font-size: 14px; display: flex; gap: 10px; align-items: baseline; justify-content: center; opacity: 0; }
+.tl-head.in { animation: tlin .45s ease-out forwards; }
+.tl-head .tl-title { color: var(--text); text-align: left; }
+@keyframes tlin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tl-skip { font-size: 10.5px; color: var(--muted); margin-top: 8px; }
+.tb-date .val { font-variant-numeric: tabular-nums; }
+.tb-uflag { display: inline-flex; align-items: center; margin-left: -2px; }
+.tb-uflag svg { border-radius: 2px; box-shadow: 0 0 0 1px var(--line-2); display: block; }
+
+/* ---------- union flag & charter ---------- */
+.union-flag svg { border-radius: 4px; box-shadow: 0 0 0 1px var(--line-2), 0 6px 16px rgba(8, 11, 17, .35); display: block; }
+.union-head .motto { font-size: 12px; color: var(--text-2); font-style: italic; margin: 2px 0; }
+.charter-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 26px; }
+.charter-form .field-label:first-child { margin-top: 0; }
+.charter-side { display: flex; flex-direction: column; }
+.flag-preview { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; place-items: center; margin-bottom: 8px; }
+.flag-preview svg { border-radius: 4px; box-shadow: 0 8px 26px rgba(6, 9, 14, .45); max-width: 100%; height: auto; }
+.colorpick { width: 100%; height: 36px; padding: 2px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--radius); cursor: pointer; }
+.colors { margin-top: 4px; }
+
+/* ---------- crisis ---------- */
+.crisis-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid rgba(217, 118, 111, .45); background: rgba(217, 118, 111, .08); border-radius: 12px; }
+.cb-k { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--bad); }
+.cb-t { font-weight: 600; font-size: 13px; margin-top: 2px; }
+.crisis-ctx { font-size: 14px; line-height: 1.65; margin: 0 0 8px; }
+.crisis-stakes { font-size: 12.5px; color: var(--text-2); margin: 0; }
+.crisis-nat { cursor: pointer; }
+.crisis-nat:hover { border-color: var(--accent); }
+.crisis-nat img, .crisis-nat .emblem { width: 18px; height: 12px; border-radius: 2px; }
+.crisis-choices { display: grid; gap: 10px; }
+.choice { border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 12px; padding: 12px 14px; }
+.choice-h { font-weight: 600; font-size: 13.5px; }
+.choice-d { color: var(--text-2); font-size: 12.5px; margin: 3px 0 8px; }
+.choice .btn { margin-top: 4px; }
+.crisis-strip { margin: 0 16px 6px; padding: 8px 10px; border: 1px solid rgba(217, 118, 111, .4); background: rgba(217, 118, 111, .07); border-radius: 10px; }
+.crisis-strip .cs-t { font-size: 12px; }
+.crisis-strip .cs-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+
+/* ---------- intelligence ---------- */
+.ops { display: grid; gap: 7px; }
+.op { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; cursor: pointer; }
+.op:hover:not(:disabled) { border-color: var(--accent); background: var(--panel-3); }
+.op:disabled { opacity: .45; cursor: not-allowed; }
+.op span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.op b { font-size: 12.5px; font-weight: 600; }
+.op small { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.op em { font-style: normal; font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--gold); flex: none; }
+.op-pick { background: var(--panel-2); border: 1px solid rgba(217, 118, 111, .4); border-radius: 10px; padding: 10px 12px; }
+.op-pick-btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.order .cost { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--gold); margin-top: 3px; }
+.order .cost.tagc { color: var(--bad); }
+.intel-strip { margin: 0 16px 6px; border: 1px solid rgba(220, 184, 101, .35); background: rgba(220, 184, 101, .05); border-radius: 10px; padding: 8px 10px; max-height: 190px; overflow-y: auto; }
+.intel-strip summary { cursor: pointer; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+.intel-strip summary small { color: var(--muted); letter-spacing: 0; text-transform: none; margin-left: 6px; }
+.intel-strip.none { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.intel-grid { display: grid; gap: 8px; margin-top: 8px; }
+.intel-grid b { font-size: 10.5px; color: var(--text-2); letter-spacing: .05em; text-transform: uppercase; }
+.intel-grid ul { margin: 3px 0 0; padding-left: 16px; font-size: 11.8px; color: var(--text); }
+.intel-note { font-size: 11.5px; color: var(--muted); margin-top: 6px; font-style: italic; }

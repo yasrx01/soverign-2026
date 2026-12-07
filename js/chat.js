@@ -219,6 +219,10 @@ Reply in character as the JSON object.`;
     const fillL = t >= 0 ? 50 : 50 + t * 5;
     const fillW = Math.abs(t) * 5;
     const col = t >= 3 ? 'var(--good)' : t <= -3 ? 'var(--bad)' : 'var(--warn)';
+    const cr = st.crisis && !st.crisis.resolved && st.crisis.nations.includes(owner) ? st.crisis : null;
+    const crisisStrip = cr
+      ? `<div class="crisis-strip"><div class="cs-t"><b>${cr.kind === 'summit' ? 'Summit' : 'Crisis'}:</b> ${esc(cr.title)}</div><div class="cs-b">${cr.nations.filter((c) => c !== owner).map((c) => `<button class="chip" data-cnat="${c}">${esc(st.nations[c].name)}</button>`).join('')}<button class="btn gold small" id="chat-tocrisis">Back to decision</button></div></div>`
+      : '';
     const iv = st.intel && st.intel[owner];
     const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
     const intel = iv
@@ -246,6 +250,7 @@ Reply in character as the JSON object.`;
         <div class="trust-bar"><i class="mid"></i><i class="fill" style="left:${fillL}%;width:${fillW}%;background:${col}"></i></div>
         <div class="trust-scale"><span>−10</span><span>0</span><span>+10</span></div>
       </div>
+      ${crisisStrip}
       ${intel}
       <div class="chat-log" id="chat-log">${bubbles}${typing}</div>
       ${chat.msgs.some((m) => m.r === 'p') ? '' : `<div class="chat-suggest">${SUGGEST_LABEL.map((s, i) => `<button class="chip" data-sg="${i}">${esc(s)}</button>`).join('')}</div>`}
@@ -259,6 +264,8 @@ Reply in character as the JSON object.`;
     const send = () => { const ta = $('#chat-input'); const v = ta.value; ta.value = ''; Chat.send(v); };
     $('#chat-send').onclick = send;
     $('#chat-input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+    $$('#chat-drawer [data-cnat]').forEach((b) => b.onclick = () => { S26.UI.selectNation(b.dataset.cnat); Chat.openWith(b.dataset.cnat, 'hos'); });
+    const tc = $('#chat-tocrisis'); if (tc) tc.onclick = () => { Chat.close(); S26.UI.openCrisis(false); };
     const gi = $('#chat-intel'); if (gi) gi.onclick = async () => { gi.disabled = true; await S26.UI.gatherIntel(owner); };
     const sd = $('#chat-senddeal'); if (sd && !sd.disabled) sd.onclick = Chat.sendDeal;
   };

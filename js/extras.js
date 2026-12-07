@@ -165,18 +165,19 @@
 
   // ---------- turn-start crises & summits ----------
   const EFFECT_LABEL = { stability: 'Stability', gdpPct: 'GDP', military: 'Military', approval: 'Approval', influence: 'Influence' };
-  const effectChips = (ef) => Object.keys(EFFECT_LABEL).filter((k) => ef[k]).map((k) => `<span class="delta ${ef[k] > 0 ? 'up' : 'down'}">${ef[k] > 0 ? '+' : '−'}${Math.abs(ef[k])}${k === 'gdpPct' ? '%' : ''} ${EFFECT_LABEL[k]}</span>`).join('');
+  const effectChips = (ef) => Object.keys(EFFECT_LABEL).filter((k) => ef[k]).map((k) => `<span class="delta ${ef[k] > 0 ? 'up' : 'down'}">${ef[k] > 0 ? '+' : '−'}${Math.abs(ef[k])}${k === 'gdpPct' ? '%' : ''} ${EFFECT_LABEL[k]}</span>`).join('')
+    + S26.FACTIONS.filter((f) => ef.factions && ef.factions[f.id]).map((f) => `<span class="delta ${ef.factions[f.id] > 0 ? 'up' : 'down'}">${ef.factions[f.id] > 0 ? '+' : '−'}${Math.abs(ef.factions[f.id])} ${f.short}</span>`).join('');
 
   UI.crisisCard = () => {
     const c = G.state.crisis;
     if (!c || c.resolved) return '';
-    return `<div class="section"><div class="crisis-banner"><div><div class="cb-k">${c.kind === 'summit' ? 'Emergency summit' : 'Global crisis'}</div><div class="cb-t">${esc(c.title)}</div></div><button class="btn gold small" id="btn-open-crisis">Respond</button></div></div>`;
+    return `<div class="section"><div class="crisis-banner"><div><div class="cb-k">${c.kind === 'summit' ? 'Emergency summit' : c.kind === 'domestic' ? 'Domestic crisis' : 'Global crisis'}</div><div class="cb-t">${esc(c.title)}</div></div><button class="btn gold small" id="btn-open-crisis">Respond</button></div></div>`;
   };
 
   UI.openCrisis = (auto) => {
     const st = G.state, c = st.crisis;
     if (!c || c.resolved) return;
-    $('#crisis-eyebrow').textContent = `${c.kind === 'summit' ? 'Emergency Summit' : 'Global Crisis'} · ${G.clockLabel(st)}`;
+    $('#crisis-eyebrow').textContent = `${c.kind === 'summit' ? 'Emergency Summit' : c.kind === 'domestic' ? 'Domestic Crisis' : 'Global Crisis'} · ${G.clockLabel(st)}`;
     $('#crisis-title').textContent = c.title;
     const nat = c.nations.map((code) => `<span class="bloc-tag crisis-nat" data-goto="${code}">${U.flagHTML(st.nations[code])}${esc(st.nations[code].name)}</span>`).join('');
     $('#crisis-body').innerHTML = `
@@ -214,6 +215,7 @@
     pn.mil = clamp(pn.mil + (ef.military || 0), 0, 100);
     st.player.approval = clamp(st.player.approval + (ef.approval || 0), 0, 100);
     st.player.influence = clamp(st.player.influence + (ef.influence || 0), 0, 100);
+    if (ef.factions && st.factions[P]) S26.FACTIONS.forEach((f) => { if (ef.factions[f.id]) st.factions[P][f.id] = clamp(Math.round(st.factions[P][f.id] + ef.factions[f.id]), 0, 100); });
     st.draftOrders = st.draftOrders || [];
     st.draftOrders.push({ id: U.uid(), cat: ch.category, text: ch.orderText, tag: 'CRISIS RESPONSE: ' + c.title });
     c.resolved = true;
@@ -299,6 +301,63 @@
       UI.renderDossier();
       if (S26.Chat.cur) S26.Chat.render();
     }
+  };
+
+  // ---------- domestic factions ----------
+  const facCol = (f, v) => (v < 20 ? 'var(--bad)' : v < 40 ? 'var(--warn)' : f.color);
+  const facBar = (f, v) => `<div class="fac" title="${esc(f.name)}: ${esc(f.agenda)}"><span class="fl">${esc(f.short)}</span><div class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${facCol(f, v)}"></i></div><span class="fv ${v < 20 ? 'low' : ''}">${Math.round(v)}%</span></div>`;
+
+  UI.factionsCompact = () => {
+    const st = G.state, fp = st.factions && st.factions[st.playerCode];
+    if (!fp) return '';
+    const low = S26.FACTIONS.filter((f) => fp[f.id] < 20).length;
+    return `<div class="section"><div class="section-title"><span>Domestic Factions</span>${low ? `<span class="warn-tag">${low} below 20%</span>` : ''}</div><div class="facs">${S26.FACTIONS.map((f) => facBar(f, fp[f.id])).join('')}</div></div>`;
+  };
+
+  UI.factionsSection = (code, isPlayer) => {
+    const st = G.state, fp = st.factions && st.factions[code];
+    if (!fp) return '';
+    const low = S26.FACTIONS.filter((f) => fp[f.id] < 20);
+    const note = isPlayer
+      ? (low.length >= 2 ? '<div class="fac-note bad">Two or more factions are below 20%. A domestic crisis is imminent.</div>' : low.length ? '<div class="fac-note">One more faction below 20% will trigger a domestic crisis.</div>' : '')
+      : '';
+    return `<div class="section"><div class="section-title"><span>Domestic Factions</span></div>
+      <div class="facs">${S26.FACTIONS.map((f) => facBar(f, fp[f.id])).join('')}</div>
+      ${isPlayer ? `<div class="fac-agenda">${S26.FACTIONS.map((f) => `<span><b style="color:${f.color}">${esc(f.short)}</b> ${esc(f.agenda)}</span>`).join('')}</div>` : ''}${note}</div>`;
+  };
+
+  UI.factionChips = (pf) => {
+    if (!pf) return '';
+    const chips = S26.FACTIONS.filter((f) => pf[f.id]).map((f) => `<span class="delta ${pf[f.id] > 0 ? 'up' : 'down'}">${pf[f.id] > 0 ? '+' : '−'}${Math.abs(Math.round(pf[f.id]))} ${esc(f.short)}</span>`).join('');
+    return chips ? `<div class="section-title" style="margin:10px 0 4px">Faction approval</div><div class="deltas">${chips}</div>` : '';
+  };
+
+  // ---------- ledger: treaties, promises, favors, grudges ----------
+  const KIND_LABEL = { treaty: 'Treaty', promise: 'Promise', grudge: 'Grudge', favor: 'Favor' };
+  UI.ledgerRow = (x) => {
+    const st = G.state;
+    const names = x.parties.map((c) => st.nations[c]?.name || c).join(', ');
+    return `<div class="lrow ${x.kind} ${x.status}"><span class="lk">${KIND_LABEL[x.kind] || x.kind}</span><div><b>${esc(x.title)}</b><small>${x.type ? esc(x.type) + ' · ' : ''}${esc(names)} · ${esc(x.date)}${x.status !== 'active' ? ' · ' + esc(x.status) : ''}</small>${x.desc ? `<small class="ld">${esc(x.desc)}</small>` : ''}</div></div>`;
+  };
+  UI.ledgerSection = () => {
+    const L = (G.state.worldLedger || []).slice().reverse();
+    if (!L.length) return `<div class="section"><div class="section-title">Treaties &amp; Grudges</div><div class="empty">No treaties or grudges yet. Your promises and betrayals are remembered here.</div></div>`;
+    const part = (items) => `${items.slice(0, 6).map(UI.ledgerRow).join('')}${items.length > 6 ? `<details class="more"><summary>${items.length - 6} older</summary>${items.slice(6).map(UI.ledgerRow).join('')}</details>` : ''}`;
+    const tr = L.filter((x) => x.kind === 'treaty' || x.kind === 'promise');
+    const gr = L.filter((x) => x.kind === 'grudge' || x.kind === 'favor');
+    return `<div class="section"><div class="section-title">Treaties &amp; Promises</div>${tr.length ? part(tr) : '<div class="muted small">None yet.</div>'}</div>
+      <div class="section"><div class="section-title">Grudges &amp; Favors</div>${gr.length ? part(gr) : '<div class="muted small">None yet.</div>'}</div>`;
+  };
+  UI.historySection = (owner) => {
+    const items = G.ledgerInvolving(G.state, owner).slice().reverse();
+    if (!items.length) return '';
+    return `<div class="section"><div class="section-title">Shared History</div>${items.slice(0, 4).map(UI.ledgerRow).join('')}${items.length > 4 ? `<div class="muted small" style="margin-top:4px">${items.length - 4} more in the World tab.</div>` : ''}</div>`;
+  };
+
+  // ---------- autonomous world moves ----------
+  UI.movesHTML = (moves) => {
+    const st = G.state;
+    return (moves || []).map((m) => `<div class="move"><span class="mt">${esc(m.type || 'move')}</span><div><b>${esc(m.title)}</b>${m.description ? `<small>${esc(m.description)}</small>` : ''}<small class="mw">${m.actors.map((c) => esc(st.nations[c]?.name || c)).join(', ')}${m.targets && m.targets.length ? ' → ' + m.targets.map((c) => esc(st.nations[c]?.name || c)).join(', ') : ''}</small></div></div>`).join('');
   };
 
   // ---------- wiring ----------

@@ -107,7 +107,7 @@
     const advisor = st.advisor ? `<div class="section"><div class="advisor"><b>Chief of Staff Briefing</b>${esc(st.advisor)}</div></div>` : '';
     const gameOver = st.gameOver ? `<div class="section"><div class="advisor" style="border-color:var(--bad)"><b style="color:var(--bad)">Sovereignty Lost</b>Your nation is no longer independent. You may continue as a government-in-exile, undo the last turn, or start a new campaign.</div></div>` : '';
     $('#tab-command').innerHTML = `
-      ${gameOver}${UI.crisisCard()}${advisor}
+      ${gameOver}${UI.crisisCard()}${advisor}${UI.factionsCompact()}
       <div class="section">
         <div class="section-title">Draft Executive Order</div>
         <div class="cat-tabs">${S26.ORDER_CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === UI.cat ? 'on' : ''}" title="${esc(c.name)}">${c.short}</button>`).join('')}</div>
@@ -201,12 +201,14 @@
           <h4>Historical Summary</h4>
           <div class="rep-summary">${U.paragraphs(entry.summary)}</div>
           <h4 style="margin-top:14px">Your Nation</h4>
-          <div class="deltas">${chip('GDP', pd.gdp, 0, true)}${chip('Stability', pd.stab)}${chip('Military', pd.mil)}${chip('Approval', pd.approval)}${chip('Influence', pd.influence)}${special}</div>
+          <div class="deltas">${chip('GDP', pd.gdp, 0, true)}${chip('Stability', pd.stab)}${chip('Military', pd.mil)}${chip('Approval', pd.approval)}${chip('Influence', pd.influence)}${special}${(entry.ledgerEvents || []).map((t) => `<span class="delta event">${esc(t)}</span>`).join('')}</div>
+          ${UI.factionChips(entry.playerFactions)}
           ${st.advisor ? `<h4 style="margin-top:14px">Chief of Staff</h4><div class="advisor">${esc(st.advisor)}</div>` : ''}
         </div>
         <div>
           <h4>Order Outcomes</h4>
           ${entry.outcomes.length ? entry.outcomes.map(UI.outcomeHTML).join('') : '<div class="empty">No orders were issued.</div>'}
+          ${(entry.worldMoves || []).length ? `<h4 style="margin-top:14px">Rivals &amp; World Moves</h4>${UI.movesHTML(entry.worldMoves)}` : ''}
           <h4 style="margin-top:14px">Headlines</h4>
           ${entry.headlines.slice(0, 6).map(UI.newsHTML).join('')}
         </div>
@@ -281,6 +283,7 @@
         ${owner !== id ? `<div class="muted small" style="margin-top:6px">${esc(n.name)} is administered by ${esc(st.nations[owner].name)}, so talks are held with its government.</div>` : ''}
       </div>` : '';
     const ops = figs ? UI.opsSection(id, owner) : '';
+    const history = !isPlayer && !ownedByPlayer ? UI.historySection(owner) : '';
     $('#tab-dossier').innerHTML = `
       <div class="dossier-head">${U.flagHTML(n)}<div><h3>${esc(n.name)}</h3><div class="formal">${esc(n.originalName ? 'formerly ' + n.originalName : (n.formal || n.subregion || ''))}</div><div>${badges.join('')}</div></div></div>
       <div class="kv">
@@ -293,12 +296,14 @@
         <div class="k">Region</div><div class="v">${esc(n.subregion || n.continent || '—')}</div>
       </div>
       <div class="meters">${meters}</div>
+      ${UI.factionsSection(id, isPlayer)}
       <div class="section"><div class="section-title">Alliances &amp; Blocs</div>
         <div class="bloc-tags">${[...blocs, ...ownBlocs].map((b) => `<span class="bloc-tag" title="${esc(b.name)} — ${esc(b.type)}"><i style="background:${b.color}"></i>${esc(b.short)}</span>`).join('') || '<span class="muted small">Unaligned</span>'}</div>
       </div>
       ${realm.length > 1 ? `<div class="section"><div class="section-title">Realm &amp; Territories (${realm.length - 1})</div><div class="bloc-tags">${realm.filter((c) => c !== id).map((c) => `<span class="bloc-tag" style="cursor:pointer" data-goto="${c}">${esc(st.nations[c].name)}</span>`).join('')}</div></div>` : ''}
       ${talk}
       ${ops}
+      ${history}
       ${actions}
       <div class="section"><div class="section-title">Recent Events</div><ul class="events">${tens}${evs}</ul></div>`;
 
@@ -403,6 +408,7 @@
       <div class="section"><div class="section-title">Active Tensions</div>
         ${st.tensions.map((t) => `<div class="tension"><div class="th"><span>${esc(t.title)}</span><span class="sev" style="color:${U.stabColor(100 - t.severity)}">${t.severity}${t.status && t.status !== 'ongoing' ? ' · ' + esc(t.status) : ''}</span></div><div class="td">${esc(t.desc)}</div><div class="bar"><i style="width:${t.severity}%;background:${U.stabColor(100 - t.severity)}"></i></div></div>`).join('') || '<div class="empty">The world is at peace. Suspiciously.</div>'}
       </div>
+      ${UI.ledgerSection()}
       ${custom.length ? `<div class="section"><div class="section-title">New Unions &amp; Alliances</div>${custom.map(blocRow).join('')}</div>` : ''}
       <div class="section"><div class="section-title">Established Blocs</div>${st.blocs.filter((b) => !b.custom).map(blocRow).join('')}</div>
       <div class="section"><div class="section-title">Largest Economies</div>${rank(byGdp, U.money)}</div>
@@ -430,7 +436,9 @@
         const dup = /^(Territory →|Joined |Left |Alliance Formed|Union |.* Dissolved)/;
         const pd = (c.deltas || []).filter((d) => d.code === st.playerCode && d.dir !== 'event').map((d) => `<span class="delta ${d.dir}">${esc(d.label)}</span>`).join('');
         const others = (c.deltas || []).filter((d) => d.dir === 'event' && !dup.test(d.label)).slice(0, 6).map((d) => `<span class="delta event">${esc(st.nations[d.code]?.name || d.code)}: ${esc(d.label)}</span>`).join('');
-        if (special || pd || others) parts.push(`<div class="deltas">${special}${pd}${others}</div>`);
+        const led = (c.ledgerEvents || []).map((t) => `<span class="delta event">${esc(t)}</span>`).join('');
+        if (special || pd || others || led) parts.push(`<div class="deltas">${special}${led}${pd}${others}</div>`);
+        if ((c.worldMoves || []).length) parts.push(`<div class="moves-wrap"><div class="mw-t">Rivals &amp; world moves</div>${UI.movesHTML(c.worldMoves)}</div>`);
       }
       if (f === 'all' || f === 'outcome') parts.push(c.outcomes.map(UI.outcomeHTML).join(''));
       if (f !== 'outcome') parts.push(heads.map(UI.newsHTML).join(''));

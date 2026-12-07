@@ -67,6 +67,7 @@
     const k = years === 1 ? 1.8 : 1; // larger caps for yearly turns
     const periodLabel = G.dateLabel(state);
     const clockFrom = state.clock;
+    const oldCrisis = state.crisis;
     state.crisis = null;
     const turn = state.turn;
     const deltas = [];
@@ -77,6 +78,15 @@
       n.events.unshift({ turn, date: periodLabel, text: txt(text, 300) });
       n.events = n.events.slice(0, 10);
     };
+
+    // 0. an unanswered domestic crisis festers
+    if (oldCrisis && oldCrisis.kind === 'domestic' && !oldCrisis.resolved && state.factions[P]) {
+      const pf = state.factions[P];
+      state.nations[P].stab = U.clamp(state.nations[P].stab - 6, 0, 100);
+      state.player.approval = U.clamp(state.player.approval - 4, 0, 100);
+      S26.FACTIONS.forEach((f) => { if (pf[f.id] < 30) pf[f.id] = U.clamp(pf[f.id] - 5, 0, 100); });
+      note(P, 'Unrest festered after the government failed to answer the domestic crisis.');
+    }
 
     // 1. baseline growth
     for (const c in state.nations) {
@@ -127,6 +137,38 @@
       }
       c.applied = c.trust;
     });
+
+    // 2c. domestic factions
+    const FKEY = { sec: 'sec', security: 'sec', military: 'sec', biz: 'biz', business: 'biz', cul: 'cul', cultural: 'cul', traditional: 'cul', urb: 'urb', urban: 'urb', reformist: 'urb' };
+    const pf0 = { ...(state.factions[P] || {}) };
+    const fSeen = new Set();
+    arr(r.factions).forEach((u) => {
+      const code = G.resolveCode(u?.code || u?.nation);
+      if (!code || !state.factions[code]) return;
+      fSeen.add(code);
+      const f = state.factions[code];
+      for (const key in u) {
+        const id = FKEY[key.toLowerCase()];
+        if (id) f[id] = U.clamp(Math.round(f[id] + U.clamp(U.num(u[key]), -15 * k, 15 * k)), 0, 100);
+      }
+      if (u.note) note(code, 'Domestic politics: ' + txt(u.note, 220));
+    });
+    if (!fSeen.has(P) && state.factions[P]) {
+      const rp = r.player && typeof r.player === 'object' ? r.player : {};
+      const dg = U.num(rp.gdpPct), dm = U.num(rp.military), ds = U.num(rp.stability);
+      const all = orders.map((o) => o.text.toLowerCase()).join(' ');
+      const cat = (c) => orders.filter((o) => o.cat === c).length;
+      const adj = {
+        sec: dm * 1.6 + cat('military') * 2.5,
+        biz: dg * 3 + cat('economy') * 1.5 - (/sanction|tariff|embargo/.test(all) ? 4 : 0),
+        cul: ds * 0.8 - (/federat|union|merge|sovereignt|refugee|migra/.test(all) ? 2.5 : 0),
+        urb: ds * 0.8 + dg * 1.5 + cat('domestic') * 2.5 - cat('military'),
+      };
+      const drift = (state.player.approval - 50) * 0.06;
+      for (const id in adj) state.factions[P][id] = U.clamp(Math.round(state.factions[P][id] + U.clamp(adj[id] + drift + U.rand(-1, 1), -12 * k, 12 * k)), 0, 100);
+    }
+    const factionDelta = {};
+    S26.FACTIONS.forEach((f) => { if (state.factions[P]) factionDelta[f.id] = state.factions[P][f.id] - (pf0[f.id] ?? state.factions[P][f.id]); });
 
     // 3. bloc updates
     const blocEvents = [];
@@ -290,6 +332,33 @@
 
     G.refreshUnions(state);
 
+    // 4b. world ledger and autonomous world moves
+    const ledgerEvents = [];
+    E.syncUnionLedger(state, ledgerEvents);
+    const LSTATUS = { break: 'broken', broken: 'broken', end: 'ended', ended: 'ended', expire: 'ended', fulfill: 'fulfilled', fulfilled: 'fulfilled' };
+    arr(r.ledgerUpdates).forEach((x) => {
+      if (!x || typeof x !== 'object') return;
+      const action = String(x.action || 'add').toLowerCase();
+      if (action === 'add') {
+        const e = G.addLedger(state, { kind: String(x.kind || 'treaty').toLowerCase(), type: x.type, parties: resolveAll(x.parties), title: x.title, desc: x.desc, severity: x.severity });
+        if (e) {
+          ledgerEvents.push(`${e.kind === 'grudge' ? 'Grudge recorded' : e.kind === 'treaty' ? 'Treaty' : e.kind === 'promise' ? 'Promise' : 'Favor'}: ${e.title}`);
+          e.parties.forEach((c) => { if (c !== P) note(c, `${e.kind === 'grudge' ? 'Grievance' : 'Agreement'}: ${e.title}`); });
+        }
+      } else {
+        const e = (state.worldLedger || []).find((y) => y.id === x.id);
+        if (!e) return;
+        const st2 = LSTATUS[action];
+        if (st2 && e.status !== st2) { e.status = st2; ledgerEvents.push(`${e.title}: ${st2}`); }
+        if (x.desc) e.desc = txt(x.desc, 240);
+      }
+    });
+    const worldMoves = arr(r.worldMoves || r.autonomousMoves).filter((m) => m && m.title).slice(0, 4).map((m) => ({
+      actors: resolveAll(m.actors).slice(0, 3), targets: resolveAll(m.targets).slice(0, 3),
+      type: txt(m.type, 40), title: txt(m.title, 120), description: txt(m.description, 320),
+    })).filter((m) => m.actors.length && !(m.actors.length === 1 && m.actors[0] === P));
+    worldMoves.forEach((m) => m.actors.forEach((c) => { if (c !== P) note(c, m.title); }));
+
     // 5. tensions
     const tens = arr(r.tensions).filter((t) => t && t.title).map((t) => ({
       title: txt(t.title, 80), parties: arr(t.parties).map((c) => G.resolveCode(c)).filter(Boolean),
@@ -327,7 +396,7 @@
       turn, dateLabel: periodLabel, engine: engineLabel,
       summary: txt(r.turnSummary || r.summary || 'The period passed without a detailed report.', 6000),
       orders: orders.map((o) => ({ cat: o.cat, text: o.text })),
-      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents,
+      outcomes, headlines, deltas: deltas.slice(0, 60), blocEvents, terrEvents, unionEvents, ledgerEvents, worldMoves, playerFactions: factionDelta,
       playerDelta: { gdp: after.gdp - before.gdp, stab: after.stab - before.stab, mil: after.mil - before.mil, approval: after.approval - before.approval, influence: after.influence - before.influence },
     };
     state.chronicle.push(entry);
@@ -341,7 +410,14 @@
     G.advanceDate(state);
     entry.clockFrom = clockFrom;
     entry.clockTo = state.clock;
-    if (!state.gameOver && state.turn - (state.lastCrisisTurn || 0) >= 2) {
+    const pfNow = state.factions[P];
+    const lowF = pfNow ? S26.FACTIONS.filter((f) => pfNow[f.id] < 20).map((f) => f.id) : [];
+    if (lowF.length >= 2 && !state.gameOver && state.turn - (state.lastDomesticTurn || 0) >= 2) {
+      state.crisis = E.domesticCrisis(state, lowF);
+      state.lastDomesticTurn = state.turn;
+      state.lastCrisisTurn = state.turn;
+    }
+    if (!state.crisis && !state.gameOver && state.turn - (state.lastCrisisTurn || 0) >= 2) {
       const cr = E.sanitizeCrisis(state, r.crisis || r.nextCrisis);
       if (cr) { state.crisis = cr; state.lastCrisisTurn = state.turn; }
     }
@@ -353,7 +429,7 @@
     const P = state.playerCode;
     const pn = state.nations[P];
     const inf = state.player.influence;
-    const out = { orderOutcomes: [], headlines: [], nationUpdates: [], blocUpdates: [], unionUpdates: [], territorialChanges: [], player: { stability: 0, gdpPct: 0, military: 0, approval: 0, influence: 0 } };
+    const out = { orderOutcomes: [], headlines: [], nationUpdates: [], blocUpdates: [], unionUpdates: [], ledgerUpdates: [], worldMoves: [], territorialChanges: [], player: { stability: 0, gdpPct: 0, military: 0, approval: 0, influence: 0 } };
     const upd = {};
     const nu = (c) => (upd[c] = upd[c] || { code: c, stability: 0, gdpPct: 0, military: 0, relation: 0 });
     const named = (text) => Object.values(state.nations).filter((n) => n.id !== P && n.playable && n.name.length > 3 && text.toLowerCase().includes(n.name.toLowerCase())).map((n) => n.id);
@@ -418,6 +494,14 @@
         why = m > 0 ? 'The reform passed and polls ticked upward.' : 'Opposition factions blocked parts of the legislation.';
       }
       out.orderOutcomes.push({ order: o.text.slice(0, 140), category: o.cat, outcome, explanation: why });
+      if (tgt) {
+        const tn = state.nations[tgt].name;
+        if (outcome === 'success' && /defen[cs]e (pact|union)|mutual defen[cs]e|alliance|defen[cs]e treaty/.test(t)) out.ledgerUpdates.push({ action: 'add', kind: 'treaty', type: 'Defense Pact', parties: [P, tgt], title: `Defense pact with ${tn}`, desc: o.text.slice(0, 160) });
+        else if (outcome === 'success' && /trade (agreement|corridor|deal)|free trade|customs union/.test(t)) out.ledgerUpdates.push({ action: 'add', kind: 'treaty', type: 'Trade Corridor', parties: [P, tgt], title: `Trade agreement with ${tn}`, desc: o.text.slice(0, 160) });
+        else if (outcome === 'success' && /non-aggression|peace (treaty|accord)/.test(t)) out.ledgerUpdates.push({ action: 'add', kind: 'treaty', type: 'Non-Aggression', parties: [P, tgt], title: `Non-aggression pact with ${tn}`, desc: o.text.slice(0, 160) });
+        if (o.cat === 'intel' && outcome === 'backfired') out.ledgerUpdates.push({ action: 'add', kind: 'grudge', type: 'Betrayal', parties: [P, tgt], severity: 4, title: `Exposed covert operation in ${tn}`, desc: 'Caught interfering in domestic affairs.' });
+        if (/sanction|embargo/.test(t)) out.ledgerUpdates.push({ action: 'add', kind: 'grudge', type: 'Sanctions', parties: [P, tgt], severity: 3, title: `Sanctions imposed on ${tn}`, desc: o.text.slice(0, 120) });
+      }
     });
 
     // world events
@@ -442,6 +526,31 @@
     const emb = U.pick(nearby.length ? nearby : candidates);
     out.headlines.push({ type: 'cable', title: `Cable: ${state.nations[emb]?.name || 'Region'} assessment`, body: `FROM: EMBASSY ${String(state.nations[emb]?.name || '').toUpperCase()} — Host government reassessing posture toward ${pn.name}. Recommend sustained engagement.`, nations: [emb] });
     out.headlines.push({ type: 'cable', title: 'Cable: Strategic outlook', body: `FROM: NATIONAL INTELLIGENCE COUNCIL — Great-power competition intensifying. ${state.tensions[0]?.title || 'Global hotspots'} remains the principal risk to stability.`, nations: [] });
+    // autonomous world moves: powers act on their own initiative
+    const majors = ['USA', 'CHN', 'RUS', 'IND', 'TUR', 'IRN', 'SAU', 'FRA', 'DEU', 'GBR', 'JPN', 'BRA', 'ISR'].filter((c) => c !== P && state.nations[c]);
+    const pu = G.playerUnion();
+    const swing = Object.values(state.nations).filter((n) => n.playable && n.id !== P && n.stab < 48 && n.gdp > 20).map((n) => n.id);
+    const picked = [];
+    while (picked.length < 2 && majors.length) picked.push(majors.splice(Math.floor(Math.random() * majors.length), 1)[0]);
+    picked.forEach((a, i) => {
+      const an = state.nations[a].name;
+      const roll = Math.random();
+      if (roll < 0.3 && swing.length) {
+        const c = U.pick(swing);
+        nu(c).stability -= 5;
+        out.worldMoves.push({ actors: [a], targets: [c], type: 'coup backing', title: `${an} quietly backs rivals of the government in ${state.nations[c].name}`, description: `Intelligence services are cultivating officers and opposition leaders in ${state.nations[c].name}.` });
+      } else if (roll < 0.6) {
+        const b = U.pick(majors.length ? majors : picked.filter((x) => x !== a) || [a]);
+        if (b && b !== a) { nu(a).gdpPct += 0.3; nu(b).gdpPct += 0.3; out.worldMoves.push({ actors: [a, b], targets: [], type: 'rival trade deal', title: `${an} and ${state.nations[b].name} sign a trade and investment deal`, description: 'The agreement deepens economic ties and creates a competing commercial pole.' }); }
+      } else if (pu || state.player.influence > 55) {
+        nu(a).relation -= 3;
+        out.worldMoves.push({ actors: [a], targets: [P], type: 'counter-alliance', title: pu ? `${an} rallies partners to contain the ${pu.name}` : `${an} courts regional partners to balance ${pn.name}`, description: 'Diplomats are assembling a counterweight through summits and security assurances.' });
+      } else {
+        const tg = state.tensions.length ? U.pick(state.tensions).parties.find((c) => c !== a && state.nations[c]) : null;
+        out.worldMoves.push({ actors: [a], targets: tg ? [tg] : [], type: 'border drills', title: `${an} stages large-scale drills ${tg ? 'near ' + state.nations[tg].name : 'along its frontiers'}`, description: 'Forces are exercising rapid deployment and signalling resolve.' });
+        if (tg) nu(tg).stability -= 2;
+      }
+    });
     out.nationUpdates = Object.values(upd);
     out.tensions = state.tensions.map((t) => ({ ...t, severity: U.clamp(t.severity + Math.round(U.rand(-6, 6)), 5, 100) }));
     out.crisis = Math.random() < 0.45 ? E.offlineCrisis(state, nearby) : null;
@@ -451,6 +560,52 @@
     const low = pn.stab < 45 ? 'Domestic stability is fragile, so prioritize reforms before foreign adventures.' : state.player.approval < 40 ? 'Approval is sliding; a popular domestic win would help.' : 'Our position is solid; this is the moment to expand regional influence.';
     out.advisorBriefing = `(Offline simulator) ${low} Configure an AI model in Settings for richer, more realistic consequences.`;
     return out;
+  };
+
+  // ---------- ledger sync for unions ----------
+  E.syncUnionLedger = function (state, events) {
+    const L = state.worldLedger = state.worldLedger || [];
+    state.unions.forEach((u) => {
+      const ref = 'union:' + u.id;
+      const desc = `${G.STAGE_LABEL[u.stage]}, integration ${Math.round(u.integration)}%${(u.pillars || []).length ? '. Pillars: ' + u.pillars.join(', ') : ''}`.slice(0, 240);
+      const e = L.find((x) => x.ref === ref);
+      if (!e) {
+        const n = G.addLedger(state, { kind: 'treaty', type: 'Union Charter', parties: u.members, title: u.name, desc, ref });
+        if (n) events.push(`Union charter signed: ${u.name}`);
+      } else { e.desc = desc; e.title = u.name; e.parties = [...new Set(u.members)].slice(0, 8); e.status = 'active'; }
+    });
+    L.forEach((e) => {
+      if (e.ref && e.ref.startsWith('union:') && e.status === 'active' && !state.unions.some((u) => 'union:' + u.id === e.ref)) { e.status = 'ended'; events.push(`${e.title}: dissolved`); }
+    });
+  };
+
+  // ---------- domestic crisis ----------
+  E.domesticCrisis = function (state, low) {
+    const P = state.playerCode, pn = state.nations[P];
+    const F = Object.fromEntries(S26.FACTIONS.map((f) => [f.id, f]));
+    const lowNames = low.map((id) => F[id].name).join(' and ');
+    const raise = (n) => Object.fromEntries(low.map((id) => [id, n]));
+    let kind, title, context;
+    if (low.includes('sec')) {
+      title = 'Coup attempt: the generals move against the government';
+      context = `The ${F.sec.name} have lost faith in the leadership. Units loyal to dissident officers are mobilising around the capital of ${pn.name}, and the ${lowNames} are no longer defending the government.`;
+    } else if (low.includes('urb')) {
+      title = 'Mass protests grip the cities';
+      context = `Anger over living standards and corruption has put huge crowds on the streets of ${pn.name}. With the ${lowNames} turning against the government, the police are stretched and the opposition smells blood.`;
+    } else {
+      title = 'Parliamentary revolt';
+      context = `The ${lowNames} have withdrawn support, and a bloc of legislators is threatening to vote down the government's agenda and force early elections in ${pn.name}.`;
+    }
+    kind = 'domestic';
+    return {
+      id: U.uid(), kind, title, context, stakes: 'Two or more core factions are below 20% approval. How you answer decides whether your government survives intact.',
+      nations: [], turn: state.turn, resolved: false,
+      choices: [
+        { label: 'Make concessions', description: 'Meet the key demands of the angry factions and share power.', category: 'domestic', effects: { stability: 4, approval: 2, influence: -3, gdpPct: -0.3, factions: raise(14) }, orderText: `Make major concessions to the ${lowNames}, reshuffle the cabinet and adopt their central demands to restore confidence in the government.` },
+        { label: 'Crack down', description: 'Use police, courts and the security forces to restore order by force.', category: 'domestic', effects: { stability: -5, approval: -6, influence: -4, factions: { ...Object.fromEntries(low.map((id) => [id, -6])), sec: low.includes('sec') ? -6 : 8 } }, orderText: `Crack down firmly: deploy security forces, arrest ringleaders and use emergency powers to restore order despite the ${lowNames}.` },
+        { label: 'Reshuffle and negotiate', description: 'Offer limited reforms and talks to buy time.', category: 'domestic', effects: { stability: 1, approval: -1, influence: -1, factions: raise(7) }, orderText: `Reshuffle the government, open talks with representatives of the ${lowNames} and offer limited reforms on a fixed timetable.` },
+      ],
+    };
   };
 
   // ---------- turn-start crises & summits ----------
@@ -468,12 +623,13 @@
         effects: {
           stability: U.clamp(Math.round(U.num(ef.stability)), -8, 8), gdpPct: U.clamp(+U.num(ef.gdpPct).toFixed(1), -3, 3),
           military: U.clamp(Math.round(U.num(ef.military)), -5, 5), approval: U.clamp(Math.round(U.num(ef.approval)), -8, 8), influence: U.clamp(Math.round(U.num(ef.influence)), -8, 8),
+          factions: ef.factions && typeof ef.factions === 'object' ? Object.fromEntries(['sec', 'biz', 'cul', 'urb'].filter((id) => U.num(ef.factions[id])).map((id) => [id, U.clamp(Math.round(U.num(ef.factions[id])), -15, 15)])) : {},
         },
       };
     }).filter((x) => x.label);
     if (choices.length < 2) return null;
     return {
-      id: U.uid(), kind: String(c.kind).toLowerCase() === 'summit' ? 'summit' : 'crisis',
+      id: U.uid(), kind: ['summit', 'domestic'].includes(String(c.kind).toLowerCase()) ? String(c.kind).toLowerCase() : 'crisis',
       title: txt(c.title, 100), context: txt(c.context, 800), stakes: txt(c.stakes, 280),
       nations: [...new Set(arr(c.nations).map((x) => G.resolveCode(x, state)).filter((x) => x && x !== P && x !== 'ATA'))].slice(0, 5),
       choices, turn: state.turn, resolved: false,

@@ -219,6 +219,9 @@ PRINCIPLES
 - Charters. A union may have charter pillars (Customs Union, Mutual Defense, Shared Currency, Unified Foreign Policy, Free Movement, Common Energy Market, Joint Courts & Law, Shared Space & Tech) and a motto. Treat pillars as constitutional commitments that shape realistic outcomes: Shared Currency ties members to each other's debt and the leader's monetary policy; Mutual Defense obliges members to react when one is attacked; Unified Foreign Policy angers members who disagree; Customs Union reroutes trade and annoys outside partners.
 - Intelligence and covert operations. Player orders may be tagged as intelligence operations. "Information & influence" operations shift public opinion or erode a target's bloc alignment gradually and usually deniably. "Covert sabotage / support for the opposition" carries REAL exposure risk: judge it from the target's counter-intelligence strength, the player's capability and influence, and how heavy-handed the action is. If exposed, apply serious blowback (relation collapse, expulsions, sanctions, allied reactions, domestic scandal). If it succeeds, effects are real but rarely total. Never make covert action a guaranteed win.
 - Crises and summits. On roughly one turn in three (more often when tensions run hot, less often right after a crisis) include ONE "crisis" for the START of the next turn: a maritime chokepoint standoff, sovereign debt shock, border flashpoint, pandemic, cyberattack, energy cutoff, or a regional bloc or union summit. Make it specific to the current world state and involve real nations. Otherwise set "crisis" to null.
+- Domestic factions. The player's nation and the major powers each have four factions with an approval rating 0-100: Security & Military Brass (defense budget, borders, deterrence), Business & Financial Elites (GDP growth, trade routes, low sanctions), Traditional & Cultural Base (sovereignty, identity, social stability), Urban & Reformist Public (living standards, anti-corruption, civil stability). Every turn update the player's factions (always) and 1-4 other listed nations whose politics were affected. Judge reactions by each faction's agenda: a government can please one faction at another's expense. Deltas are typically -8..+8, crises up to +-15. If two or more of the player's factions fall below 20% the game triggers a domestic crisis (mass protests, parliamentary revolt or coup attempt), so model that risk honestly.
+- World ledger. The WORLD LEDGER is the persistent memory of treaties, promises, favors and grudges. Treat it as canon, however old. Honour obligations (a defense pact matters when a partner is attacked), let betrayals and broken promises poison relations for many turns, and let past favors earn goodwill. Keep it current through ledgerUpdates: record every new treaty or pact, every promise the player makes (including deals negotiated in personal talks), every broken promise or betrayal by anyone (as a grudge, severity 1-5) and notable favors; update existing entries by id when they are fulfilled, broken or ended.
+- Autonomous world moves (mandatory). Every turn, 2-3 major powers or regional neighbours take INDEPENDENT strategic initiatives that the player did not trigger and that happen whether or not the player interacts with them: forming counter-alliances to contain the player's union or bloc, signing rival trade deals, staging border drills, backing coups or opposition in swing states, arms deals, sanctions, mediation grabs. Choose actors whose interests clash with or are affected by the player's rise; never let rivals sit idle. Report them in worldMoves AND reflect them in nationUpdates, blocUpdates, tensions or headlines.
 - Use ONLY ISO3 codes from the provided nation list. Never invent codes.
 
 MAGNITUDE GUIDE (per turn, deltas not absolute values)
@@ -240,6 +243,9 @@ OUTPUT: Respond with ONE valid JSON object only. No markdown, no commentary outs
   "territorialChanges": [ { "type": "annex|cede|independence|merge", "codes": ["ISO3"], "to": "ISO3", "newName": "name of unified state (merge only)", "description": "1 sentence" } ],
   "tensions": [ { "title": "existing or new tension", "parties": ["ISO3"], "severity": 0, "status": "new|escalating|ongoing|de-escalating|resolved", "desc": "1 sentence" } ],
   "crisis": null,
+  "factions": [ { "code": "ISO3", "security": 0, "business": 0, "cultural": 0, "urban": 0, "note": "why they moved" } ],
+  "ledgerUpdates": [ { "action": "add|update|break|end|fulfill", "id": "existing ledger id (not for add)", "kind": "treaty|promise|grudge|favor", "type": "Defense Pact|Trade Corridor|Non-Aggression|Union Charter|Betrayal|Broken Promise|Sanctions|Aid", "parties": ["ISO3"], "title": "short title", "desc": "1 sentence", "severity": 3 } ],
+  "worldMoves": [ { "actors": ["ISO3"], "targets": ["ISO3"], "type": "counter-alliance|trade deal|border drills|coup backing|arms deal|sanctions|mediation", "title": "headline-style title", "description": "1-2 sentences" } ],
   "advisorBriefing": "One paragraph from the player's chief of staff: warnings, opportunities and suggested priorities for next turn."
 }
 Rules for fields:
@@ -249,6 +255,9 @@ Rules for fields:
 - blocUpdates: for "join"/"leave", members = the joining/leaving nations and id = existing bloc id. For "create", give a new short id and all founding members. Empty array if nothing changes.
 - unionUpdates: this is how deep unions evolve. "create" founds a new union (2+ members, stage "bloc" or "confederation", with a starting "integrationDelta" meaning the initial integration value). "update" adjusts an existing union by id: integrationDelta (-25..+25), a one-step stage upgrade or any downgrade via "stage", "addMembers"/"removeMembers", leadership change via "leader". "dissolve" ends it. Always include an update for the player's union when the player's orders or world events affect it, and for other unions that meaningfully change. Use blocUpdates only for ordinary alliances and forums, unionUpdates for real integration projects. Empty array if nothing changes. A union created at "federation" stage is not allowed: reach it via update, or via a territorialChanges "merge".
 - territorialChanges: "annex"/"cede": codes are transferred to "to". "independence": codes become sovereign again. "merge": codes unify into one state; first code (or the player's code if included) becomes the core and newName is the unified state's name. Empty array if nothing changes.
+- factions: deltas (not absolutes) per nation, in the order security, business, cultural, urban. Always include the player's nation. 2-5 entries.
+- ledgerUpdates: empty array if nothing changes. For "add", give kind, type, parties (all involved ISO3), title and desc. For other actions, give the existing id.
+- worldMoves: 2-3 entries every turn, as described in the principles. "actors" are the nations taking the initiative (never only the player).
 - crisis: null, or { "kind": "crisis|summit", "title": "short title", "context": "2-3 sentences setting the scene", "stakes": "1 sentence", "nations": ["ISO3 involved, not the player"], "choices": [ { "label": "short action title", "description": "1-2 sentences", "category": "diplomacy|economy|military|intel|domestic", "effects": { "stability": 0, "gdpPct": 0, "military": 0, "approval": 0, "influence": 0 }, "orderText": "directive written as a player order" } ] }. Exactly 3 choices with genuinely different trade-offs. Effects are the immediate costs and gains of choosing that option (stability and approval within ±8, gdpPct within ±3, military within ±5, influence within ±8); the order text is simulated next turn.
 - tensions: return the FULL updated list of the most important (max 12) world tensions, with resolved ones omitted.`;
 
@@ -292,6 +301,13 @@ Rules for fields:
       ? state.unions.map((u) => `${u.id} "${u.name}" [${u.stage}, integration ${Math.round(u.integration)}%] leader ${u.leaderCountry}; members: ${u.members.join(' ')}; combined GDP $${Math.round(u.combinedGDP)}bn, military ${Math.round(u.combinedMilitary)}${(u.pillars || []).length ? '; charter pillars: ' + u.pillars.join(', ') : ''}${u.motto ? '; motto "' + u.motto + '"' : ''}`).join('\n')
       : '(none yet)';
     const pu = G.playerUnion(state);
+    const FL = S26.FACTIONS;
+    const fp = state.factions && state.factions[P];
+    const facBlock = fp
+      ? `PLAYER'S DOMESTIC FACTIONS (approval %; two or more below 20 triggers a domestic crisis)\n${FL.map((f) => `- ${f.name} (${f.agenda}): ${Math.round(fp[f.id])}%`).join('\n')}`
+        + (Object.keys(state.factions).filter((c) => c !== P && relevant.has(c)).length ? `\nOTHER NATIONS' FACTIONS (security/business/traditional/urban)\n${Object.keys(state.factions).filter((c) => c !== P && relevant.has(c)).map((c) => `${c}: ${FL.map((f) => Math.round(state.factions[c][f.id])).join('/')}`).join('; ')}` : '')
+      : '';
+    const ledger = G.ledgerBlock(state, [...relevant], 3400);
     const tensions = state.tensions.map((t) => `- ${t.title} [${t.parties.join(',')}] severity ${t.severity}, ${t.status || 'ongoing'}: ${t.desc}`).join('\n');
     const talks = S26.Chat ? S26.Chat.promptBlock(state) : '';
     const history = state.chronicle.slice(-4).map((c) => `${c.dateLabel}: ${String(c.summary).slice(0, 700)}${c.orders?.length ? ' | Player orders: ' + c.orders.map((o) => o.text).join(' / ').slice(0, 400) : ''}`).join('\n');
@@ -326,13 +342,18 @@ UNIONS (deep integration projects; stages bloc < confederation < federation)
 ${unions}
 ${pu ? 'The player belongs to the union ' + pu.id + '.' : 'The player does not belong to any union.'}
 
+${facBlock}
+
+WORLD LEDGER (persistent treaties, promises, favors and grudges; ids are for ledgerUpdates)
+${ledger || '(empty so far)'}
+
 ACTIVE TENSIONS
 ${tensions}
 
 ${talks ? `PERSONAL DIPLOMATIC TALKS HELD BY THE PLAYER THIS TURN (private conversations with foreign figures; both governments know what was said. Honour real commitments and agreed terms, and weigh threats, promises and tone as signals that move relations. Words alone do not execute an action unless it is also a player order.)\n${talks}\n\n` : ''}RECENT HISTORY
 ${history || '(Campaign begins.)'}
 
-${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Respond with the JSON object only.`;
+${state.advisor ? 'LAST ADVISOR BRIEFING: ' + state.advisor + '\n\n' : ''}Simulate the period now. Remember: 2-3 autonomous world moves by other powers are mandatory. Respond with the JSON object only.`;
   };
 
   // ---------- leader intelligence ----------

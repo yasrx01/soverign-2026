@@ -89,6 +89,9 @@ OUTPUT: ONE JSON object only, no markdown:
     const iv = st.intel && st.intel[owner];
     const priv = iv ? `\nYOUR PRIVATE POSITION (the player's intelligence service has learned this; stay consistent with it, and if the player leverages one of these points precisely and credibly, react realistically: surprise, anger, or a concession)\nRed lines: ${iv.redLines.join(' | ')}\nVulnerabilities: ${iv.vulnerabilities.join(' | ')}\nWhat you want: ${iv.desiredConcessions.join(' | ')}\n` : '';
     const charter = un && (un.pillars || []).length ? ` (charter pillars: ${un.pillars.join(', ')})` : '';
+    const ledger = G.ledgerBlock(st, [owner, P], 2600);
+    const ledgerOwn = G.ledgerInvolving(st, owner).length ? ledger : '';
+    const fac = st.factions && st.factions[owner] ? S26.FACTIONS.map((f) => `${f.short} ${Math.round(st.factions[owner][f.id])}%`).join(', ') : '';
     return `DATE: ${G.longDate(st)}
 
 YOU ARE: ${f.role}${f.name ? ' ' + f.name : ''} of ${n.name}.
@@ -102,10 +105,7 @@ THE PLAYER leads ${pn.name}: ${st.meta.title} ${st.meta.leaderName}. Vision: ${s
 Player power: GDP $${Math.round(pe.gdp)}bn, military index ${Math.round(pe.mil)}/100, stability ${Math.round(pn.stab)}/100, global influence ${Math.round(st.player.influence)}/100. Blocs: ${pblocs}${pun ? ' | union: ' + pun.name + ' (' + pun.stage + ')' : ''}
 Territories administered by the player: ${G.realm(P).filter((c) => c !== P).map((c) => st.nations[c].name).join(', ') || 'none'}
 
-${priv}
-TENSIONS INVOLVING YOU OR THE PLAYER
-${tens}
-
+${priv}${fac ? `\nYOUR DOMESTIC POLITICS (approval of your core factions, which constrain what you can concede): ${fac}\n` : ''}${ledgerOwn ? `\nSHARED HISTORY AND LEDGER (treaties, promises, favors and grudges between countries; you remember ALL of it, however long ago. Bring up relevant past favors, treaties and especially betrayals or broken promises by the player, naturally and in character)\n${ledgerOwn}\n` : ''}\nTENSIONS INVOLVING YOU OR THE PLAYER\n${tens}\n
 RECENT WORLD EVENTS
 ${recent}
 
@@ -191,6 +191,7 @@ Reply in character as the JSON object.`;
     const text = `Following talks with ${figLabel(f, nation)}: ${chat.deal.terms}`;
     if (S26.UI.addOrder(chat.deal.category, text)) {
       chat.deal.sent = true;
+      G.addLedger(G.state, { kind: 'promise', type: 'Negotiated deal', parties: [G.state.playerCode, owner], title: `Deal with ${figLabel(f, nation)}`, desc: chat.deal.terms, status: 'active' });
       chat.msgs.push({ r: 's', t: 'Deal added to your Turn Command queue.' });
       G.save();
       U.toast('Negotiated deal queued in your orders.', 'ok');

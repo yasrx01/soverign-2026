@@ -699,4 +699,5 @@ body.left-open .cp-card { left: calc(50% + var(--lo) / 2 - var(--ro) / 2); }
   .lens { top: var(--crown-h); bottom: auto; left: 10px; right: 10px; }
   .lens-switch { flex-direction: row; flex-wrap: wrap; }
   .lens-key { display: none; }
+  body.left-open .lens, body.right-open .lens { display: none; }
 }

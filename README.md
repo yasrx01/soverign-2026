@@ -16,7 +16,7 @@ You can also double-click `index.html`, since the map data is bundled as a scrip
 
 | Provider | What you need |
 |---|---|
-| **Google Gemini** (free tier) | A key from https://aistudio.google.com/apikey · model `gemini-3.8-flash` (default), `gemini-4-hydrogen` (deep reasoning) or `gemini-3.5-flash-lite` (high quota) |
+| **Google Gemini** (free tier) | A key from https://aistudio.google.com/apikey · model `gemini-4-hydrogen` (default, deep reasoning), `gemini-3.8-flash` (faster) or `gemini-3.5-flash-lite` (high quota) |
 | **OpenRouter** | A key from https://openrouter.ai/keys · any `:free` model, e.g. `deepseek/deepseek-r1:free` |
 | **Local Ollama** | `$env:OLLAMA_ORIGINS="*"; ollama serve`, then `ollama pull qwen2.5:14b` |
 | **Offline** | Nothing. A built-in rule-based simulator for trying out the interface |

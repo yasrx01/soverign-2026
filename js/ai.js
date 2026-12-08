@@ -6,7 +6,7 @@
 
   AI.defaults = {
     provider: 'gemini',
-    gemini: { key: '', model: 'gemini-3.8-flash' },
+    gemini: { key: '', model: 'gemini-4-hydrogen' },
     openrouter: { key: '', model: 'deepseek/deepseek-r1:free' },
     ollama: { endpoint: 'http://localhost:11434', model: 'qwen2.5:14b' },
     temperature: 0.8,
@@ -14,8 +14,8 @@
     jsonMode: true,
   };
   AI.GEMINI_MODELS = [
-    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (Default: fast & smart)' },
-    { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (Deep reasoning / summits)' },
+    { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (Default: deep reasoning)' },
+    { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (Fast & smart)' },
     { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Ultra-fast / high quota)' },
   ];
   // Anything outside the supported list (2.x, 1.5, old aliases) is migrated to the default.

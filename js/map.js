@@ -18,7 +18,7 @@
     if (!x || !y) return a;
     return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('');
   };
-  M.soft = (c) => mix(c, LAND, 0.36);
+  M.soft = (c) => mix(c, LAND, 0.5);
 
   M.init = function () {
     const map = L.map('map', {
@@ -33,7 +33,7 @@
     const grat = [];
     for (let lon = -180; lon <= 180; lon += 30) grat.push([[-85, lon], [85, lon]]);
     for (let lat = -60; lat <= 80; lat += 20) grat.push([[lat, -180], [lat, 180]]);
-    L.polyline(grat, { color: '#8fb4d4', weight: 0.5, opacity: 0.05, interactive: false }).addTo(map);
+    L.polyline(grat, { color: '#d8b46e', weight: 0.5, opacity: 0.08, interactive: false }).addTo(map);
 
     M.geo = L.geoJSON(window.WORLD_GEOJSON, {
       style: (f) => M.styleFor(f.properties.id),

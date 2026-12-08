@@ -98,6 +98,7 @@
     $$('#chamber button, #chamber .ai-pill').forEach((b) => b.addEventListener('click', () => chamber(false)));
     document.addEventListener('click', (e) => { if (!e.target.closest('.chamber')) chamber(false); });
     $('#lens-key').onclick = () => lensKey();
+    $('#tb-player').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#tb-player').click(); } });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       chamber(false);

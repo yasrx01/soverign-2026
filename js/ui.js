@@ -53,7 +53,7 @@
   UI.renderTopbar = () => {
     const st = G.state, P = st.playerCode, n = st.nations[P];
     const eff = G.effective(P);
-    $('#tb-date .val').textContent = `${G.clockLabel(st)} · T${st.turn}`;
+    $('#tb-date .val').textContent = G.clockLabel(st);
     const pu = G.playerUnion();
     const uf = pu ? `<span class="tb-uflag" title="${esc(pu.name)}">${S26.Flags.svg(pu.flag, 33, 22)}</span>` : '';
     $('#tb-player').innerHTML = `${pu && pu.stage === 'federation' ? '' : U.flagHTML(n)}${uf}<div><div class="nm">${esc(n.name)}</div><div class="ld">${esc(st.meta.title)} ${esc(st.meta.leaderName)}</div></div>`;
